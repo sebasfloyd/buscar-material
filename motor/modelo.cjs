@@ -85,50 +85,61 @@ function normalizarVector(v) {
   return o;
 }
 
+// ---------- los modelos corren en procesos aparte ----------
+// onnxruntime ocupa por completo el proceso donde corre mientras calcula. Si el de visión corriera en el del buscador, este se
+// quedaría sin contestar durante cada lote del indexado (segundos; en una compu lenta, muchos). En su propio proceso, buscar sigue
+// fluido mientras indexa. (Un hilo no sirve: onnxruntime-node se cae si se usa desde dos hilos del mismo proceso.)
+// El de texto también va aparte, en otro proceso: así, cuando el buscador queda sin uso, se cierran los dos y la memoria vuelve
+// entera al sistema (soltar las sesiones dentro del mismo proceso deja cientos de MB tomados).
+const { fork } = require('child_process');
+const EN_HILO = !process.env.BUSCAR_ES_OBRERO && !process.env.BUSCAR_SIN_HILO;
+const obreros = { vision: null, texto: null };
+let turno = 0;
+function hilo(cual) {
+  if (obreros[cual]) return obreros[cual];
+  const o = fork(path.join(__dirname, 'obrero.cjs'), [], { serialization: 'advanced', windowsHide: true, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env, BUSCAR_ES_OBRERO: '1', BUSCAR_DTYPE_VISION: DTYPE_VISION, BUSCAR_DTYPE_TEXTO: DTYPE_TEXTO } });
+  const pendientes = o.pendientes = new Map();
+  const caer = e => { if (obreros[cual] === o) obreros[cual] = null; for (const p of pendientes.values()) p.reject(e); pendientes.clear(); };
+  o.on('message', m => { const p = pendientes.get(m.id); if (!p) return; pendientes.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.out); });
+  o.on('error', caer);
+  o.on('exit', () => caer(new Error(`el modelo de ${cual === 'vision' ? 'visión' : 'texto'} se cerró`)));
+  o.unref(); if (o.channel) o.channel.unref();
+  return (obreros[cual] = o);
+}
+function pedirAlHilo(cual, mensaje) {
+  let o;
+  return new Promise((resolve, reject) => {
+    o = hilo(cual); const id = ++turno; o.pendientes.set(id, { resolve, reject });
+    if (o.channel) o.channel.ref();
+    o.send({ id, ...mensaje }, e => { if (e) { o.pendientes.delete(id); reject(e); } });
+  }).finally(() => { if (o && !o.pendientes.size && o.channel) o.channel.unref(); });
+}
+function soltarObrero() {
+  for (const cual of Object.keys(obreros)) { const o = obreros[cual]; obreros[cual] = null; if (o) { try { o.kill('SIGKILL'); } catch {} } }
+}
+
 const cacheTexto = new Map();
 async function vectorDeTexto(consulta) {
   const q = String(consulta).toLowerCase().trim().replace(/\s+/g, ' '); // SigLIP 2 se entrenó con texto en minúsculas
   if (cacheTexto.has(q)) { const v = cacheTexto.get(q); cacheTexto.delete(q); cacheTexto.set(q, v); return v; }
-  const [tok, modelo] = await texto();
-  const entrada = tok([q], { padding: 'max_length', max_length: 64, truncation: true });
-  const salida = await modelo(entrada);
-  const v = normalizarVector(salida.pooler_output.data);
+  let v;
+  if (EN_HILO) v = await pedirAlHilo('texto', { texto: q });
+  else {
+    const [tok, modelo] = await texto();
+    const entrada = tok([q], { padding: 'max_length', max_length: 64, truncation: true });
+    const salida = await modelo(entrada);
+    v = normalizarVector(salida.pooler_output.data);
+  }
   cacheTexto.set(q, v);
   if (cacheTexto.size > 400) cacheTexto.delete(cacheTexto.keys().next().value);
   return v;
 }
 
-// ---------- el modelo de visión corre en un proceso aparte ----------
-// onnxruntime ocupa por completo el proceso donde corre mientras calcula. Si lo hiciera en el del buscador, este se quedaría sin
-// contestar durante cada lote del indexado (segundos; en una compu lenta, muchos). En su propio proceso, buscar sigue fluido
-// mientras indexa. (Un hilo no sirve: onnxruntime-node se cae si se usa desde dos hilos del mismo proceso.)
-const { fork } = require('child_process');
-const EN_HILO = !process.env.BUSCAR_ES_OBRERO && !process.env.BUSCAR_SIN_HILO;
-let obrero = null, turno = 0;
-const pendientes = new Map();
-function hilo() {
-  if (obrero) return obrero;
-  const o = fork(path.join(__dirname, 'obrero.cjs'), [], { serialization: 'advanced', windowsHide: true, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env, BUSCAR_ES_OBRERO: '1', BUSCAR_DTYPE_VISION: DTYPE_VISION } });
-  const caer = e => { if (obrero === o) obrero = null; for (const p of pendientes.values()) p.reject(e); pendientes.clear(); };
-  o.on('message', m => { const p = pendientes.get(m.id); if (!p) return; pendientes.delete(m.id); m.error ? p.reject(new Error(m.error)) : p.resolve(m.out); });
-  o.on('error', caer);
-  o.on('exit', () => caer(new Error('el modelo de visión se cerró')));
-  o.unref(); if (o.channel) o.channel.unref();
-  return (obrero = o);
-}
-function pedirAlHilo(mensaje) {
-  return new Promise((resolve, reject) => {
-    const id = ++turno; pendientes.set(id, { resolve, reject });
-    const o = hilo(); if (o.channel) o.channel.ref();
-    o.send({ id, ...mensaje }, e => { if (e) { pendientes.delete(id); reject(e); } });
-  }).finally(() => { if (!pendientes.size && obrero && obrero.channel) obrero.channel.unref(); });
-}
-function soltarObrero() { if (obrero) { try { obrero.kill('SIGKILL'); } catch {} obrero = null; } }
 // Carga el modelo de visión (donde corresponda) y avisa si no se pudo
 function vision() {
   if (!EN_HILO) return visionDirecta();
   V.anotar();
-  return pedirAlHilo({ calentar: true });
+  return pedirAlHilo('vision', { calentar: true });
 }
 
 // tensores: lista de Float32Array (3 x 256 x 256). Devuelve una lista de vectores normalizados.
@@ -136,7 +147,7 @@ async function vectoresDeImagenes(tensores) {
   if (EN_HILO) {
     const px = 3 * LADO * LADO, lote = new Float32Array(tensores.length * px);
     tensores.forEach((x, i) => lote.set(x, i * px));
-    const out = await pedirAlHilo({ n: tensores.length, lote });
+    const out = await pedirAlHilo('vision', { n: tensores.length, lote });
     return Array.from({ length: tensores.length }, (_, i) => out.slice(i * DIM, (i + 1) * DIM));
   }
   const modelo = await visionDirecta();
@@ -151,14 +162,17 @@ async function vectoresDeImagenes(tensores) {
   return res;
 }
 
-// Suelta las sesiones antes de salir: si el proceso termina con ellas abiertas, onnxruntime aborta con un error feo.
+// Suelta las sesiones: antes de salir (si el proceso termina con ellas abiertas, onnxruntime aborta con un error feo) y cuando el
+// buscador queda un rato sin uso, para que el proceso ocioso ocupe poco. La próxima búsqueda las vuelve a cargar sola.
 async function liberar() {
-  for (const p of [_texto, _vision]) {
+  const sueltas = [_texto, _vision];
+  _texto = null; _vision = null; cacheTexto.clear();
+  soltarObrero();
+  for (const p of sueltas) {
     if (!p) continue;
     try { const m = await p; const lista = Array.isArray(m) ? m : [m]; for (const x of lista) if (x && x.dispose) await x.dispose(); } catch {}
   }
-  _texto = null; _vision = null;
-  soltarObrero();
 }
+function cargado() { return !!(_texto || _vision || obreros.vision || obreros.texto); }
 
-module.exports = { soltarObrero, liberar, MODELO, DIM, DTYPE_VISION, DTYPE_TEXTO, texto, vision, vectorDeTexto, vectoresDeImagenes };
+module.exports = { soltarObrero, liberar, cargado, MODELO, DIM, DTYPE_VISION, DTYPE_TEXTO, texto, vision, vectorDeTexto, vectoresDeImagenes };

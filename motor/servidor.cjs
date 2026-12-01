@@ -1,4 +1,5 @@
-// Servidor local del buscador. Escucha solo en 127.0.0.1 y se cierra solo tras un rato sin uso.
+// Servidor local del buscador. Escucha solo en 127.0.0.1 y queda prendido: tras un rato sin uso suelta el modelo de la memoria
+// (la próxima búsqueda lo vuelve a cargar) pero no se cierra, así una pestaña abierta de ayer sigue andando.
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
@@ -19,6 +20,8 @@ const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'i
 
 let puerto = 0;
 let ultimoUso = Date.now();
+let enReposo = false;    // el modelo se soltó por falta de uso: al volver a usarlo se revisa si hay material nuevo
+let ocupado = 0;         // tareas de fondo que usan el modelo (ejemplos de la pantalla de inicio)
 
 function json(res, codigo, dato) {
   const cuerpo = JSON.stringify(dato);
@@ -250,15 +253,39 @@ const rutas = {
   'POST /api/cerrar': async (req, res) => { json(res, 200, { ok: true }); setTimeout(cerrar, 100); },
 };
 
-function alTerminarIndexado() { busqueda.calcularEjemplos().catch(() => {}); }
+function calcularEjemplos() { ocupado++; return busqueda.calcularEjemplos().catch(() => {}).finally(() => { ocupado--; }); }
+function alTerminarIndexado() { calcularEjemplos(); }
+function revisarNovedades() {
+  if (bibliotecas.todas().length && !process.env.BUSCAR_SIN_REVISAR) indexador.indexar({}).then(alTerminarIndexado);
+  else calcularEjemplos();
+}
+// Deja el modelo de texto caliente para que la primera búsqueda no espere, y revisa si hay material nuevo.
+function despertar() {
+  enReposo = false;
+  busqueda.ordenar({ q: 'foto' }).catch(e => console.error('No pude cargar el modelo de texto:', e.message));
+  revisarNovedades();
+}
+// Sin uso un rato (y sin indexar): se suelta el modelo y lo que lo acompaña. El servidor sigue escuchando y pesa poco.
+async function reposar() {
+  if (enReposo || ocupado || indexador.estado.activo) return;
+  enReposo = true;
+  await modelo.liberar();
+  await medios.cerrar();
+  try { medios.sharp().cache(false); medios.sharp().cache(true); } catch {}
+  if (global.gc) global.gc();
+  console.log(new Date().toISOString(), 'Sin uso: modelo liberado de la memoria. Sigue abierto.');
+}
 
 async function atender(req, res) {
   const anfitrion = String(req.headers.host || '');
   if (anfitrion !== `127.0.0.1:${puerto}` && anfitrion !== `localhost:${puerto}`) { res.writeHead(403); return res.end(); }
   const url = new URL(req.url, 'http://127.0.0.1');
   const ruta = url.pathname;
-  if (ruta === '/api/vivo') return json(res, 200, { vivo: true, pid: process.pid }); // respuesta inmediata: sirve para saber si ya hay un buscador abierto
-  if (ruta !== '/api/estado') ultimoUso = Date.now();
+  if (ruta === '/api/vivo') return json(res, 200, { vivo: true, pid: process.pid, modeloCargado: modelo.cargado() }); // respuesta inmediata: sirve para saber si ya hay un buscador abierto
+  if (ruta !== '/api/estado') {
+    ultimoUso = Date.now();
+    if (enReposo && ruta !== '/api/cerrar' && ruta !== '/api/indexar') despertar();
+  }
 
   if (req.method === 'GET' && (ruta === '/' || ruta === '/index.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
@@ -346,17 +373,17 @@ async function iniciar() {
   etiquetas.iniciar();
   indice.cargar();
   const servidor = http.createServer((req, res) => { atender(req, res).catch(() => { try { res.writeHead(500); res.end(); } catch {} }); });
-  puerto = await escuchar(servidor, U.PUERTO, 20);
+  puerto = await escuchar(servidor, U.PUERTO, 20); // si 4517 está ocupado usa el siguiente libre; servidor.json dice cuál
   U.escribirJson(U.ARCHIVO_SERVIDOR, { pid: process.pid, puerto, inicio: Date.now() });
   console.log(`Buscador en http://127.0.0.1:${puerto}`);
   process.on('SIGINT', cerrar); process.on('SIGTERM', cerrar);
+  // No se cierra por inactividad: solo suelta el modelo. "buscar cerrar" (o POST /api/cerrar) lo cierra de verdad.
   setInterval(() => {
-    if (!indexador.estado.activo && Date.now() - ultimoUso > MIN_INACTIVO * 60000) { console.log('Cierre por inactividad'); cerrar(); }
-  }, 20000).unref();
-  // deja el modelo de texto caliente y revisa si hay material nuevo, sin frenar el arranque
-  busqueda.ordenar({ q: 'foto' }).catch(e => console.error('No pude cargar el modelo de texto:', e.message));
-  if (bibliotecas.todas().length && !process.env.BUSCAR_SIN_REVISAR) indexador.indexar({}).then(alTerminarIndexado);
-  else busqueda.calcularEjemplos().catch(() => {});
+    if (!enReposo && modelo.cargado() && Date.now() - ultimoUso > MIN_INACTIVO * 60000) reposar().catch(() => {});
+  }, Math.min(20000, MIN_INACTIVO * 30000));
+  // Al iniciar sesión arranca liviano: sin modelo y sin revisar. Lo hace la primera vez que alguien lo usa.
+  if (process.env.BUSCAR_AL_INICIO) { enReposo = true; console.log(new Date().toISOString(), 'Arrancó al iniciar sesión, en reposo.'); }
+  else despertar();
 }
 
 if (require.main === module) iniciar().catch(e => { console.error('No pude iniciar el buscador:', e.message); process.exit(1); });

@@ -2,6 +2,7 @@
 // Buscador local de fotos y videos. Uso: node buscar.cjs <comando>
 //   preparar | abrir | biblioteca agregar|listar|quitar | indexar | estado | buscar "<texto>" | duplicados | cerrar
 //   etiquetar | marcar-usada | etiquetas listar|compartir|estado|autor|lista | cliente asignar|renombrar | actualizar | version
+//   inicio [estado|poner|quitar] | desinstalar
 // No necesita dependencias propias: las instala "preparar" en ~/.mente-ai/buscar-material.
 const path = require('path');
 const fs = require('fs');
@@ -86,7 +87,8 @@ async function preparar() {
   await modelo.liberar();
   U.escribirJson(MARCA, { entorno: firmaEntorno(), fecha: new Date().toISOString(), node: process.versions.node, sistema: process.platform + '-' + process.arch });
   const acceso = crearAcceso();
-  console.log(JSON.stringify({ listo: true, version: entorno().version, accesoDirecto: acceso || undefined, herramientas: mega(pesoDe(path.join(U.HOME, 'node_modules'))), modelo: mega(pesoDe(U.MODELOS)), carpeta: U.HOME }));
+  const inicio = ponerInicio();
+  console.log(JSON.stringify({ listo: true, version: entorno().version, accesoDirecto: acceso || undefined, arrancaAlIniciarSesion: !!inicio, herramientas: mega(pesoDe(path.join(U.HOME, 'node_modules'))), modelo: mega(pesoDe(U.MODELOS)), carpeta: U.HOME }));
 }
 
 // ---------- acceso directo para abrir el buscador sin pasar por Claude ----------
@@ -98,13 +100,20 @@ function escritorio() {
   for (const d of [path.join(require('os').homedir(), 'Desktop'), path.join(require('os').homedir(), 'Escritorio')]) if (fs.existsSync(d)) return d;
   return null;
 }
+// Si la carpeta de datos o el puerto no son los de siempre (instalaciones de prueba), los accesos los llevan escritos.
+const HOME_DEFECTO = path.join(require('os').homedir(), '.mente-ai', 'buscar-material');
+const HOME_PROPIO = path.resolve(U.HOME) !== path.resolve(HOME_DEFECTO);
+const FIJAS = Object.assign({}, HOME_PROPIO ? { BUSCAR_MATERIAL_HOME: U.HOME } : {}, process.env.BUSCAR_PUERTO ? { BUSCAR_PUERTO: String(U.PUERTO) } : {});
+const shq = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const fijasSh = () => Object.entries(FIJAS).map(([k, v]) => `export ${k}=${shq(v)}\n`).join('');
+const fijasCmd = () => Object.entries(FIJAS).map(([k, v]) => `set "${k}=${v}"\r\n`).join('');
 function crearAcceso() {
   try {
     const dir = escritorio();
     if (!dir) return null;
     if (U.ES_WIN) {
       const f = path.join(dir, 'Buscar material.cmd');
-      fs.writeFileSync(f, `@echo off\r\nrem Abre el buscador de fotos y videos. Si ya esta abierto, solo muestra la ventana.\r\ncall "${path.join(__dirname, 'buscar.cmd')}" abrir >nul\r\nif errorlevel 1 (\r\n  echo No se pudo abrir el buscador. Pedile a la Mente: "abri el buscador de material".\r\n  pause\r\n)\r\n`);
+      fs.writeFileSync(f, `@echo off\r\nrem Abre el buscador de fotos y videos. Si ya esta abierto, solo muestra la ventana.\r\nchcp 65001 >nul\r\n${fijasCmd()}call "${path.join(__dirname, 'buscar.cmd')}" abrir >nul\r\nif errorlevel 1 (\r\n  echo No se pudo abrir el buscador. Pedile a la Mente: "abri el buscador de material".\r\n  pause\r\n)\r\n`);
       return f;
     }
     if (U.ES_MAC) {
@@ -112,7 +121,8 @@ function crearAcceso() {
       fs.mkdirSync(bin, { recursive: true });
       fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>CFBundleName</key><string>Buscar material</string>\n<key>CFBundleIdentifier</key><string>local.buscar-material</string>\n<key>CFBundleExecutable</key><string>abrir</string>\n<key>CFBundlePackageType</key><string>APPL</string>\n<key>CFBundleVersion</key><string>1</string>\n<key>LSUIElement</key><true/>\n</dict></plist>\n`);
       const guion = path.join(bin, 'abrir');
-      fs.writeFileSync(guion, `#!/bin/sh\n# Abre el buscador de fotos y videos. Si ya está abierto, solo muestra la ventana.\nsh "${path.join(__dirname, 'buscar.sh').replace(/(["$\`\\])/g, '\\$1')}" abrir >/dev/null 2>&1 || /usr/bin/osascript -e 'display dialog "No se pudo abrir el buscador. Pedile a la Mente: abrí el buscador de material." buttons {"Entendido"} default button 1 with title "Buscar material"' >/dev/null 2>&1\n`);
+      // con --inicio (al iniciar sesión) arranca sin abrir el navegador y, si falla, no muestra ningún cartel
+      fs.writeFileSync(guion, `#!/bin/sh\n# Abre el buscador de fotos y videos. Si ya está abierto, solo muestra la ventana.\n${fijasSh()}sh "${path.join(__dirname, 'buscar.sh').replace(/(["$\`\\])/g, '\\$1')}" abrir "$@" >/dev/null 2>&1 || [ "$1" = "--inicio" ] || /usr/bin/osascript -e 'display dialog "No se pudo abrir el buscador. Pedile a la Mente: abrí el buscador de material." buttons {"Entendido"} default button 1 with title "Buscar material"' >/dev/null 2>&1\n`);
       fs.chmodSync(guion, 0o755);
       return app;
     }
@@ -120,6 +130,76 @@ function crearAcceso() {
     fs.writeFileSync(f, `#!/bin/sh\nsh "${path.join(__dirname, 'buscar.sh')}" abrir\n`); fs.chmodSync(f, 0o755);
     return f;
   } catch { return null; }
+}
+
+// ---------- arranque al iniciar sesión ----------
+// El buscador queda prendido (sin uso pesa poco) y arranca solo al entrar a la compu: una pestaña abierta de ayer sigue andando.
+// Mac: un LaunchAgent del usuario. Windows: un archivo en la carpeta Inicio. Ninguno pide permisos de administrador.
+// Arranca con --inicio: sin abrir el navegador y sin cargar el modelo hasta que alguien lo usa.
+// { puesto } cuando ya se dejó; { quitado } si la persona lo sacó: preparar y actualizar no lo vuelven a poner.
+// Sin este archivo (quien venía de la 3.1.0 y actualizó con el código viejo), la primera vez que se abre el buscador lo deja.
+const MARCA_INICIO = path.join(U.HOME, 'inicio.json');
+const SUFIJO = HOME_PROPIO ? crypto.createHash('sha1').update(path.resolve(U.HOME)).digest('hex').slice(0, 8) : '';
+function lugarInicio() {
+  if (U.ES_MAC) {
+    const etiqueta = 'local.buscar-material' + (SUFIJO ? '.' + SUFIJO : '');
+    const dir = process.env.BUSCAR_DIR_INICIO || path.join(require('os').homedir(), 'Library', 'LaunchAgents');
+    return { dir, archivo: path.join(dir, etiqueta + '.plist'), etiqueta };
+  }
+  if (U.ES_WIN) {
+    let dir = process.env.BUSCAR_DIR_INICIO;
+    if (!dir) { // la carpeta Inicio puede estar redirigida: se le pregunta a Windows dónde está
+      try { const r = spawnSync('powershell.exe', ['-NoProfile', '-Command', "[Environment]::GetFolderPath('Startup')"], { encoding: 'utf8', windowsHide: true, timeout: 15000 }); const d = (r.stdout || '').trim(); if (d && fs.existsSync(d)) dir = d; } catch {}
+    }
+    if (!dir) dir = path.join(process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
+    return { dir, archivo: path.join(dir, `Buscar material${SUFIJO ? ' ' + SUFIJO : ''}.cmd`) };
+  }
+  return null;
+}
+const xml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function contenidoInicio() {
+  if (U.ES_WIN) {
+    // se vuelve a lanzar a sí mismo minimizado para que no aparezca una ventana negra al entrar
+    return '@echo off\r\nrem Arranca el buscador de fotos y videos al iniciar sesion, sin abrir el navegador. Para sacarlo: buscar inicio quitar\r\n'
+      + 'if not "%~1"=="min" (\r\n  start "" /min cmd /c ""%~f0" min"\r\n  exit /b\r\n)\r\nchcp 65001 >nul\r\n'
+      + fijasCmd()
+      + `call "${path.join(__dirname, 'buscar.cmd')}" abrir --inicio >nul 2>&1\r\nexit /b 0\r\n`;
+  }
+  // Si está el acceso directo del Escritorio, se arranca a través de él: macOS pide (y recuerda) los permisos de carpetas a nombre
+  // de "Buscar material", igual que cuando se abre a mano. Si no está, se arranca directo.
+  const dir = escritorio(), app = dir ? path.join(dir, 'Buscar material.app') : '';
+  const guion = (app ? `if [ -x ${shq(path.join(app, 'Contents', 'MacOS', 'abrir'))} ]; then exec /usr/bin/open -g -j -a ${shq(app)} --args --inicio; fi; ` : '')
+    + `exec /bin/sh ${shq(path.join(__dirname, 'buscar.sh'))} abrir --inicio`;
+  const registro = path.join(U.HOME, 'inicio.log');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n`
+    + `<key>Label</key><string>${xml(lugarInicio().etiqueta)}</string>\n`
+    + `<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>${xml(guion)}</string></array>\n`
+    + `<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Background</string>\n`
+    + `<key>StandardOutPath</key><string>${xml(registro)}</string>\n<key>StandardErrorPath</key><string>${xml(registro)}</string>\n`
+    + (Object.keys(FIJAS).length ? `<key>EnvironmentVariables</key><dict>${Object.entries(FIJAS).map(([k, v]) => `<key>${k}</key><string>${xml(v)}</string>`).join('')}</dict>\n` : '')
+    + `</dict></plist>\n`;
+}
+// forzar: lo pidió la persona ("inicio poner"); si no, se respeta que lo haya sacado antes
+function ponerInicio(forzar) {
+  const l = lugarInicio();
+  if (!l) return null;
+  if (!forzar && (process.env.BUSCAR_SIN_INICIO || U.leerJson(MARCA_INICIO, {}).quitado)) return null;
+  try {
+    fs.mkdirSync(l.dir, { recursive: true });
+    fs.writeFileSync(l.archivo, contenidoInicio());
+    U.escribirJson(MARCA_INICIO, { puesto: new Date().toISOString() });
+    return l.archivo;
+  } catch { return null; }
+}
+// recordar: lo sacó la persona, no se vuelve a poner solo
+function quitarInicio(recordar) {
+  const l = lugarInicio();
+  if (!l) return false;
+  if (U.ES_MAC) spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/${l.etiqueta}`], { stdio: 'ignore' }); // si no estaba cargado, no pasa nada
+  const habia = fs.existsSync(l.archivo);
+  try { fs.rmSync(l.archivo, { force: true }); } catch {}
+  if (recordar) { U.asegurarCarpetas(); U.escribirJson(MARCA_INICIO, { quitado: true, fecha: new Date().toISOString() }); }
+  return habia;
 }
 
 // ---------- actualización (instalación por git) ----------
@@ -141,10 +221,15 @@ async function actualizar() {
   const ahora = entorno().version;
   const cambios = ahora === antes ? [] : novedades(antes);
   let preparado = false;
-  if (firmaEntorno() !== firma || !estaPreparado()) { await preparar(); preparado = true; } else crearAcceso();
-  const puerto = await servidorVivo(); // el buscador abierto sigue con el código viejo hasta que se cierra
-  if (puerto && ahora !== antes) await pedir(puerto, 'POST', '/api/cerrar', {}).catch(() => {});
-  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, cambios, herramientasReinstaladas: preparado || undefined, nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas y las etiquetas no se tocaron.' + (puerto ? ' El buscador se cerró para tomar la versión nueva: volvé a abrirlo.' : '') }));
+  if (firmaEntorno() !== firma || !estaPreparado()) { await preparar(); preparado = true; } else { crearAcceso(); ponerInicio(); }
+  const puerto = await servidorVivo(); // el buscador abierto sigue con el código viejo hasta que se reinicia
+  let reiniciado = false;
+  if (puerto && ahora !== antes) {
+    await cerrarServidor(puerto);
+    process.env.BUSCAR_AL_INICIO = '1'; // vuelve liviano: carga el modelo cuando alguien lo usa
+    try { await asegurarServidor(); reiniciado = true; } catch {}
+  }
+  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, cambios, herramientasReinstaladas: preparado || undefined, nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas y las etiquetas no se tocaron.' + (reiniciado ? ' El buscador se reinició con la versión nueva: alcanza con recargar la pestaña.' : '') }));
 }
 
 // ---------- servidor ----------
@@ -176,7 +261,17 @@ async function servidorVivo() {
   return 0;
 }
 
+// Le pide que se cierre y espera a que el proceso termine del todo: así un "abrir" justo después no lo encuentra a medio
+// cerrar ni encuentra el puerto todavía tomado (y termina usando otro).
+async function cerrarServidor(puerto) {
+  const s = U.leerJson(U.ARCHIVO_SERVIDOR, null);
+  await pedir(puerto, 'POST', '/api/cerrar', {}).catch(() => {});
+  const vive = () => { if (!s || !s.pid) return fs.existsSync(U.ARCHIVO_SERVIDOR); try { process.kill(s.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  for (let i = 0; i < 40 && vive(); i++) await dormir(250);
+}
+
 async function asegurarServidor() {
+  if (!U.leerJson(MARCA_INICIO, null) && estaPreparado()) ponerInicio();
   let puerto = await servidorVivo();
   if (puerto) return puerto;
   if (!estaPreparado()) salir('Falta la preparación de la primera vez. Corré: node buscar.cjs preparar');
@@ -242,6 +337,10 @@ const comandos = {
   async preparar() { await preparar(); },
 
   async abrir() {
+    if (opcion('inicio', false)) { // al iniciar sesión: sin navegador, liviano y sin carteles si todavía no se preparó
+      if (!estaPreparado()) return;
+      process.env.BUSCAR_AL_INICIO = '1'; process.env.BUSCAR_SIN_NAVEGADOR = '1';
+    }
     const puerto = await asegurarServidor();
     const url = `http://127.0.0.1:${puerto}/`;
     if (!opcion('sin-navegador', false) && !process.env.BUSCAR_SIN_NAVEGADOR) abrirNavegador(url);
@@ -424,15 +523,48 @@ const comandos = {
 
   async version() { console.log(JSON.stringify({ version: entorno().version, instaladaCon: fs.existsSync(path.join(__dirname, '.git')) ? 'git' : 'zip', carpeta: __dirname, datos: U.HOME })); },
 
+  // inicio [estado] · inicio quitar · inicio poner: que arranque solo (o no) al entrar a la compu
+  async inicio() {
+    const sub = args.shift() || 'estado';
+    const l = lugarInicio();
+    if (!l) return console.log(JSON.stringify({ alIniciarSesion: false, nota: 'En este sistema no se configura solo. Se abre con "buscar abrir".' }));
+    if (sub === 'quitar') {
+      quitarInicio(true);
+      return console.log(JSON.stringify({ alIniciarSesion: false, nota: 'Ya no arranca solo al entrar a la compu. Sigue abierto hasta que se apague la compu o se cierre con "buscar cerrar"; después se abre con doble clic en Buscar material. Para volver a ponerlo: "buscar inicio poner".' }));
+    }
+    if (sub === 'poner') {
+      const f = ponerInicio(true);
+      if (!f) salir('No pude dejarlo para que arranque solo. Revisá los permisos de ' + l.dir);
+      return console.log(JSON.stringify({ alIniciarSesion: true, archivo: f, nota: 'Desde el próximo inicio de sesión arranca solo, sin abrir el navegador.' }));
+    }
+    if (sub !== 'estado') salir('Uso: inicio [estado] | inicio quitar | inicio poner');
+    console.log(JSON.stringify({ alIniciarSesion: fs.existsSync(l.archivo), archivo: l.archivo, quitadoPorLaPersona: !!U.leerJson(MARCA_INICIO, {}).quitado || undefined }));
+  },
+
+  // Saca lo que el buscador dejó fuera de sus carpetas (arranque al iniciar sesión y acceso directo) y lo cierra.
+  // No borra el índice ni la skill: dice dónde están para que la persona decida.
+  async desinstalar() {
+    const puerto = await servidorVivo();
+    if (puerto) await cerrarServidor(puerto);
+    const inicio = quitarInicio(false);
+    let acceso = null;
+    const dir = escritorio();
+    if (dir) for (const n of ['Buscar material.app', 'Buscar material.cmd', 'buscar-material.sh']) {
+      const f = path.join(dir, n);
+      if (fs.existsSync(f)) { try { fs.rmSync(f, { recursive: true, force: true }); acceso = f; } catch {} }
+    }
+    console.log(JSON.stringify({ cerrado: true, inicioQuitado: inicio, accesoDirectoQuitado: acceso, quedan: { datos: U.HOME, skill: __dirname }, nota: 'Ya no arranca solo ni queda abierto. Para terminar de desinstalar, borrá esas dos carpetas: "datos" tiene el índice, las miniaturas y el modelo; las fotos originales y la carpeta de etiquetas compartida no se tocan.' }));
+  },
+
   async cerrar() {
     const puerto = await servidorVivo();
     if (!puerto) return console.log(JSON.stringify({ cerrado: true, nota: 'No estaba abierto.' }));
-    await pedir(puerto, 'POST', '/api/cerrar', {}).catch(() => {});
+    await cerrarServidor(puerto);
     console.log(JSON.stringify({ cerrado: true }));
   },
 
   async ayuda() {
-    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar · version · cerrar');
+    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar · version · cerrar · inicio [estado|quitar|poner] · desinstalar');
   },
 };
 

@@ -37,6 +37,8 @@ La Mente te va a avisar cuánto tarda, te va a preguntar qué carpeta querés in
 2. Escribí lo que buscás, en español.
 3. Flechas para moverte, barra espaciadora para ver en grande, Enter para abrir el archivo.
 
+El buscador queda prendido y arranca solo al entrar a la compu, sin abrir nada: una pestaña abierta de otro día sigue andando. Sin uso ocupa muy poca memoria. Si no querés que arranque solo, pedile a la Mente "que el buscador no arranque solo".
+
 La guía completa, con capturas, está en `guia.pdf`.
 
 | Al abrir | Barra espaciadora: ver en grande |

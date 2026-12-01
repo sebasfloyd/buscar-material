@@ -30,6 +30,8 @@ Avisá antes: baja unos 600 MB (herramientas y modelo), ocupa unos 650 MB en dis
 
 `preparar` deja en el Escritorio un acceso directo, "Buscar material", que abre el buscador sin pasar por vos. Decile a la persona que lo use para el día a día: así buscar no gasta nada. Abrirlo dos veces no abre dos buscadores.
 
+También lo deja para que arranque solo al iniciar sesión, sin abrir el navegador (en Mac, un LaunchAgent del usuario; en Windows, un archivo en la carpeta Inicio; ninguno pide permisos de administrador). Así una pestaña abierta de otro día sigue andando. En Mac puede aparecer un aviso de "ítem en segundo plano agregado" la primera vez: es esto. Si la persona no lo quiere: `buscar inicio quitar` (y `buscar inicio poner` para volver a ponerlo; `buscar inicio` dice cómo está). Una vez sacado, ni `preparar` ni `actualizar` lo vuelven a poner.
+
 Si la compu ya tiene `ffmpeg`, el buscador lo usa para mirar dentro de los videos. Si no, los videos aparecen igual pero se encuentran solo por nombre, carpeta y etiquetas. No instales ffmpeg por tu cuenta: contale la diferencia a la persona y que decida.
 
 ## 3. Sumar una carpeta (biblioteca)
@@ -63,7 +65,7 @@ Gana la regla de la carpeta más específica. La persona también puede hacerlo 
 buscar abrir
 ```
 
-Abre `http://127.0.0.1:4517` en el navegador (si el puerto está ocupado usa el siguiente; el comando devuelve la dirección). Al abrir revisa solo si hay material nuevo. Se cierra a los 30 minutos sin uso; `cerrar` lo cierra en el momento.
+Abre `http://127.0.0.1:4517` en el navegador (si el puerto está ocupado usa el siguiente; el comando devuelve la dirección). Al abrir revisa solo si hay material nuevo. Queda prendido: a los 30 minutos sin uso suelta el modelo de la memoria (el proceso queda en unos 30 MB) y lo vuelve a cargar solo en la búsqueda siguiente, que tarda un par de segundos más; esa primera vez que se vuelve a usar, también revisa si hay material nuevo. `cerrar` lo cierra de verdad. Si se cerró, la página abierta lo avisa y vuelve a andar sola cuando se abre de nuevo.
 
 Contale a la persona lo básico, corto:
 - Escribe lo que busca en español. Arriba aparece lo que coincide; debajo, separado, lo "relacionado". También puede arrastrar o pegar una imagen para encontrar parecidas.
@@ -147,7 +149,15 @@ Devuelve una línea de JSON con rutas y puntaje. Filtros: `--cliente`, `--etique
 buscar actualizar
 ```
 
-Si la skill se instaló desde el repositorio, trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas ni las etiquetas. Al pasar a la 3.1.0, las etiquetas que ya había se convierten solas al formato nuevo la primera vez que se abre el buscador, sin perder nada; si el equipo ya compartía la carpeta de etiquetas, sigue compartida. Si se instaló desde un zip, lo dice: se instala el zip nuevo encima. `buscar version` muestra cuál está instalada.
+Si la skill se instaló desde el repositorio, trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas ni las etiquetas. Al pasar a la 3.1.0, las etiquetas que ya había se convierten solas al formato nuevo la primera vez que se abre el buscador, sin perder nada; si el equipo ya compartía la carpeta de etiquetas, sigue compartida. Si se instaló desde un zip, lo dice: se instala el zip nuevo encima. `buscar version` muestra cuál está instalada. Si el buscador estaba abierto, se reinicia solo con la versión nueva: alcanza con recargar la pestaña.
+
+## Desinstalar
+
+```bash
+buscar desinstalar
+```
+
+Cierra el buscador y saca el arranque al iniciar sesión y el acceso directo del Escritorio. No borra nada más: devuelve las dos carpetas que quedan (la de datos, con el índice, las miniaturas y el modelo, y la de la skill). Preguntale a la persona si las borrás; las fotos originales y la carpeta de etiquetas compartida no se tocan.
 
 ## Límites
 

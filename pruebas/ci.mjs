@@ -11,13 +11,16 @@ const BANCO = path.join(TRABAJO, 'Material de prueba');
 const SALIDA = path.join(RAIZ, 'pruebas', 'salida');
 fs.rmSync(TRABAJO, { recursive: true, force: true }); fs.mkdirSync(BANCO, { recursive: true }); fs.mkdirSync(SALIDA, { recursive: true });
 const R = { sistema: `${process.platform}-${process.arch}`, cpu: os.cpus()[0].model, nucleos: os.cpus().length, node: process.version, pasos: {}, busquedas: [], fallas: [] };
+// el arranque al iniciar sesión se escribe en una carpeta de prueba, no en la del sistema
+const INICIO = process.env.BUSCAR_DIR_INICIO || path.join(TRABAJO, 'inicio de sesión');
 const UA = { 'User-Agent': 'buscar-material-ci/1.0 (pruebas automaticas)' };
 
 function comillas(a) { return WIN ? `"${String(a).replace(/"/g, '""')}"` : `'${String(a).replace(/'/g, `'\\''`)}'`; }
-function buscar(...args) {
+function buscar(...args) { return buscarCon({}, ...args); }
+function buscarCon(env, ...args) {
   const cmd = (WIN ? comillas(path.join(RAIZ, 'buscar.cmd')) : 'sh ' + comillas(path.join(RAIZ, 'buscar.sh'))) + ' ' + args.map(comillas).join(' ');
   const t = Date.now();
-  const r = spawnSync(cmd, { shell: true, encoding: 'utf8', env: { ...process.env, BUSCAR_SIN_NAVEGADOR: '1' }, maxBuffer: 64e6, windowsHide: true });
+  const r = spawnSync(cmd, { shell: true, encoding: 'utf8', env: { ...process.env, BUSCAR_SIN_NAVEGADOR: '1', BUSCAR_DIR_INICIO: INICIO, ...env }, maxBuffer: 64e6, windowsHide: true });
   const ms = Date.now() - t;
   if (r.status !== 0) throw new Error(`"${args.join(' ')}" salió con ${r.status}\n${r.stdout}\n${r.stderr}`);
   const linea = r.stdout.trim().split(/\r?\n/).filter(l => l.startsWith('{') || l.startsWith('[')).pop();
@@ -83,6 +86,8 @@ async function principal() {
   console.log('1. Preparar desde cero');
   let r = buscar('preparar'); R.pasos.prepararSeg = Math.round(r.ms / 1000); R.pasos.preparar = r.json;
   comprobar(r.json && r.json.listo, 'preparar termina', r.salida.slice(-300));
+  const conInicio = process.platform === 'darwin' || WIN;
+  if (conInicio) comprobar(r.json.arrancaAlIniciarSesion && fs.readdirSync(INICIO).length === 1, 'preparar lo deja para que arranque al iniciar sesión', JSON.stringify(r.json));
   r = buscar('preparar'); R.pasos.prepararDeNuevoSeg = Math.round(r.ms / 1000);
   comprobar(r.json && r.json.listo, 'preparar por segunda vez no rompe nada');
 
@@ -165,6 +170,28 @@ async function principal() {
   }
   r = buscar('etiquetas', 'lista', 'agregar', 'aprobada,para redes'); comprobar(r.json && r.json.lista.length === 2, 'lista acordada de etiquetas', JSON.stringify(r.json));
   r = buscar('etiquetas', 'lista', 'ver'); comprobar(r.json && r.json.sueltas.some(x => x.nombre === 'promoción de verano') && r.json.lista.some(x => x.nombre === 'aprobada' && x.fotos === 2), 'separa las de la lista de las sueltas', JSON.stringify(r.json));
+
+  console.log('9. Siempre prendido: sin uso suelta el modelo pero no se cierra');
+  const vivo = async () => { try { return await (await fetch(new URL('/api/vivo', R.url))).json(); } catch { return null; } };
+  buscar('cerrar');
+  const rapido = { BUSCAR_INACTIVIDAD_MIN: '0.05' }; // 3 segundos sin uso
+  const abierto = buscarCon(rapido, 'abrir').json;
+  comprobar(abierto && abierto.url === R.url, 'vuelve a abrir en el mismo puerto', JSON.stringify(abierto));
+  r = buscarCon(rapido, 'buscar', 'pizza', '--n', '3'); comprobar(r.json && r.json.resultados.length, 'busca');
+  let v = null;
+  for (let i = 0; i < 60; i++) { await new Promise(x => setTimeout(x, 1000)); v = await vivo(); if (v && v.modeloCargado === false) break; }
+  comprobar(v && v.vivo && v.modeloCargado === false, 'sin uso suelta el modelo y sigue respondiendo', JSON.stringify(v));
+  r = buscarCon(rapido, 'buscar', 'pizza', '--n', '3');
+  comprobar(r.json && temaDe(r.json.resultados[0].ruta) === 'pizza', 'la búsqueda siguiente vuelve a cargar el modelo sola', JSON.stringify(r.json && r.json.resultados));
+  const v2 = await vivo(); comprobar(v2 && v && v2.pid === v.pid, 'es el mismo proceso: no se reinició');
+  if (conInicio) {
+    r = buscar('inicio', 'quitar'); comprobar(r.json && r.json.alIniciarSesion === false && fs.readdirSync(INICIO).length === 0, 'inicio quitar lo saca');
+    r = buscar('preparar'); comprobar(r.json && !r.json.arrancaAlIniciarSesion && fs.readdirSync(INICIO).length === 0, 'preparar respeta que se haya sacado');
+    r = buscar('inicio', 'poner'); comprobar(r.json && r.json.alIniciarSesion && fs.readdirSync(INICIO).length === 1, 'inicio poner lo vuelve a dejar');
+  }
+  r = buscar('desinstalar'); comprobar(r.json && r.json.cerrado && !(await vivo()) && (!conInicio || fs.readdirSync(INICIO).length === 0) && !fs.existsSync(acceso), 'desinstalar cierra y saca el arranque y el acceso directo', JSON.stringify(r.json));
+  buscar('preparar'); // deja todo como estaba para las capturas
+  const final = buscar('abrir').json; comprobar(final && final.url === R.url, 'queda abierto para las capturas', JSON.stringify(final));
 }
 function r0(j) { return j || { archivoPropio: '' }; }
 

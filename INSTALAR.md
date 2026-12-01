@@ -24,7 +24,7 @@ Decile antes: "Voy a bajar unos 600 MB y tarda entre 1 y 10 minutos según tu co
 
 El lanzador encuentra Node solo. Si dice que no hay Node, pedile a la persona que instale la versión LTS desde https://nodejs.org, que reinicie la Mente, y volvé a correrlo. Si se corta la conexión, corré `preparar` de nuevo: retoma.
 
-Al terminar deja en el Escritorio el acceso directo **Buscar material**. Contáselo.
+Al terminar deja en el Escritorio el acceso directo **Buscar material** y lo deja para que arranque solo al iniciar sesión, sin abrir el navegador. Contáselo, y que en Mac puede aparecer un aviso de "ítem en segundo plano agregado": es esto. Si no lo quiere, `buscar inicio quitar`.
 
 En todo lo que sigue, `buscar <algo>` quiere decir ese mismo lanzador con otro comando: en Mac `sh ".claude/skills/buscar-material/buscar.sh" <algo>`, en Windows `".claude\skills\buscar-material\buscar.cmd" <algo>`.
 
@@ -48,7 +48,7 @@ Corré `buscar cliente`. Mostrale los nombres que salieron (son las subcarpetas 
 ## 5. Abrir y mostrar
 
 `buscar abrir`. Comprobá que anda con una búsqueda de algo que seguro tenga, por ejemplo `buscar buscar "comida" --n 3` (tiene que devolver rutas). Después contale, corto:
-- Para abrirlo de nuevo: doble clic en **Buscar material**, en el Escritorio. No hace falta pasar por la Mente.
+- Para abrirlo de nuevo: doble clic en **Buscar material**, en el Escritorio. No hace falta pasar por la Mente. Queda prendido y arranca solo al entrar a la compu, así que una pestaña abierta de otro día sigue andando; sin uso ocupa muy poca memoria.
 - Escribe lo que busca en español. Barra espaciadora para ver en grande, Enter para abrir.
 - `T` para etiquetar y `U` para marcar una foto como ya usada.
 - La guía con capturas está en `guia.pdf`, dentro de la carpeta de la skill. Ofrecé abrírsela.
