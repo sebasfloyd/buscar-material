@@ -1,6 +1,6 @@
 ---
 name: buscar-material
-description: Buscador local de fotos y videos de los clientes. Un modelo de visión que corre en la compu indexa las carpetas una vez; después se busca escribiendo ("niguiris de salmón sobre fondo negro") en una ventana del navegador, al instante y sin gastar tokens. También guarda etiquetas, cliente por carpeta y qué material ya se usó (y quién lo usó), y los comparte entre las compus del equipo. Usar cuando digan "buscá en el material", "dónde está la foto de", "abrí el buscador", "indexá esta carpeta", "qué fotos tenemos de", "armame posteos con lo que ya tenemos", "marcá estas como usadas", "qué queda sin usar de", "hay fotos repetidas", "compartí las etiquetas con el equipo", "armemos la lista de etiquetas", "quién usó esta foto".
+description: Buscador local de fotos y videos de los clientes. Un modelo de visión que corre en la compu indexa las carpetas una vez; después se busca escribiendo ("niguiris de salmón sobre fondo negro") en una ventana del navegador, al instante y sin gastar tokens. También guarda etiquetas, cliente por carpeta y qué material ya se usó (y quién lo usó), y los comparte entre las compus del equipo. Es "el buscador" del equipo: cualquier mención a "el buscador", "el buscador de <cliente>" (Fabric u otro), "el buscador que hizo <alguien>", "buscador de fotos" o "buscar material" es esta skill, aunque no la nombren; no la busques en los chats ni en Drive. Usar cuando digan "buscá en el material", "dónde está la foto de", "abrí el buscador", "indexá esta carpeta", "qué fotos tenemos de", "armame posteos con lo que ya tenemos", "marcá estas como usadas", "qué queda sin usar de", "hay fotos repetidas", "compartí las etiquetas con el equipo", "armemos la lista de etiquetas", "quién usó esta foto".
 argument-hint: "[qué buscar o qué carpeta sumar]"
 allowed-tools: Bash, Read
 ---
@@ -10,6 +10,10 @@ allowed-tools: Bash, Read
 Vos solo preparás, indexás y abrís. Buscar lo hace la persona en la ventana: eso no pasa por vos ni gasta tokens.
 
 **Los originales no se tocan.** El buscador solo los lee. Nunca muevas, renombres ni borres archivos de una biblioteca, ni siquiera si te lo sugiere la vista de duplicados: eso lo decide y lo hace la persona. Tampoco se escriben metadatos en los archivos ni archivos al lado. Todo lo que se escribe está en `~/.mente-ai/buscar-material/` (herramientas, modelo, índice, miniaturas), en la carpeta de etiquetas compartida si el equipo eligió una, y en la carpeta que la persona elija al exportar copias.
+
+## 0. Si en esta compu todavía no está instalado
+
+La skill llega a todas por la Mente compartida, pero el buscador se instala en cada compu. Si un comando dice "Falta la preparación de la primera vez", no digas que no existe: contale a la persona que el buscador del equipo ya está en su Mente y que falta instalarlo en esta compu (unos 600 MB, entre 1 y 10 minutos), y con su OK seguí con la sección 2. Después sumá las carpetas que use (sección 3).
 
 ## 1. Cómo correr los comandos
 

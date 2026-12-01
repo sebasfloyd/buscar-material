@@ -1,5 +1,9 @@
 # Cambios
 
+## 3.2.1 · diciembre 2026
+- La Mente reconoce el buscador aunque lo nombren distinto ("el buscador de Fabric", "el que hizo Maggie") en vez de buscarlo en los chats o en Drive.
+- Si en esa compu todavía no está instalado, lo dice y ofrece instalarlo, en vez de decir que no existe.
+
 ## 3.2.0 · diciembre 2026
 - El buscador ya no se cierra a los 30 minutos sin uso: queda prendido y una pestaña abierta de otro día sigue andando. Sin uso suelta el modelo de la memoria (queda en unos 30 MB) y lo vuelve a cargar solo en la búsqueda siguiente.
 - El modelo de texto corre en un proceso aparte, como el de visión, para que al soltarlo la memoria vuelva entera al sistema.
