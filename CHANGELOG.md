@@ -1,5 +1,14 @@
 # Cambios
 
+## 3.2.0 · diciembre 2026
+- El buscador ya no se cierra a los 30 minutos sin uso: queda prendido y una pestaña abierta de otro día sigue andando. Sin uso suelta el modelo de la memoria (queda en unos 30 MB) y lo vuelve a cargar solo en la búsqueda siguiente.
+- El modelo de texto corre en un proceso aparte, como el de visión, para que al soltarlo la memoria vuelva entera al sistema.
+- Arranca solo al iniciar sesión, sin abrir el navegador: en Mac con un LaunchAgent del usuario, en Windows desde la carpeta Inicio. Sin permisos de administrador. Lo deja `preparar` (y `actualizar` a quien ya lo tenía).
+- Comandos nuevos: `inicio` (`inicio quitar` para que no arranque solo, `inicio poner` para volver) y `desinstalar`.
+- Si el buscador se cerró, la página abierta lo avisa ("Abrilo con doble clic en Buscar material") y vuelve a andar sola cuando se abre.
+- `actualizar` reinicia el buscador abierto con la versión nueva, en el mismo puerto.
+- `cerrar` espera a que el buscador termine del todo, así abrirlo justo después no termina en otro puerto.
+
 ## 3.1.0 · noviembre 2026
 - Etiquetas compartidas entre las compus del equipo: lo que una persona etiqueta, marca como "ya usada" o asigna a un cliente les llega a las demás por una carpeta de la Mente compartida. Sin servidor ni cuentas nuevas.
 - Dos personas pueden etiquetar a la vez sin conflictos de git: cada compu escribe su propio archivo.
