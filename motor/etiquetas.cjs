@@ -260,6 +260,7 @@ function importarViejos() {
 // como la misma por esas subcarpetas, y las reglas de cliente de una valen para la otra.
 const cacheSub = new Map();
 function subcarpetas(b) {
+  if (bibliotecas.esDrive(b)) return b.subcarpetas || null; // en Drive las anota el indexador al recorrer
   const v = cacheSub.get(b.id);
   if (v && v.ruta === b.ruta && Date.now() - v.t < 30000) return v.lista;
   let l = null;
@@ -376,6 +377,32 @@ function marcarUso(idsArchivos, usada, nota, fecha) {
   aplicar(evs);
   return n;
 }
+// Pasa etiquetas y marcas de "ya usada" de una biblioteca a otra con el mismo material en otra forma (por ejemplo, de la
+// copia que bajó Google Drive para escritorio a la biblioteca de Drive). Empareja por ruta dentro de la biblioteca y, si no,
+// por nombre y tamaño. Solo suma: no quita nada de la de destino.
+function pasarEtiquetas(idDe, idA) {
+  refrescar();
+  const de = [...indice.archivos.values()].filter(r => r.lib === idDe && r.hr), a = [...indice.archivos.values()].filter(r => r.lib === idA && r.hr);
+  const porRuta = new Map(a.map(r => [r.rel.normalize('NFC').toLowerCase(), r])), porNombre = new Map(a.map(r => [r._nombre.normalize('NFC').toLowerCase() + '|' + r.tam, r]));
+  const evs = [], ts = tic(), hechas = new Set();
+  let pasadas = 0, sinPareja = 0;
+  for (const r of de) {
+    const d = porHuella.get(r.hr);
+    if (!d || (!(d.e && d.e.length) && !d.u)) continue;
+    const t = porRuta.get(r.rel.normalize('NFC').toLowerCase()) || porNombre.get(r._nombre.normalize('NFC').toLowerCase() + '|' + r.tam);
+    if (!t) { sinPareja++; continue; }
+    if (t.hr === r.hr || hechas.has(t.hr)) continue;
+    hechas.add(t.hr);
+    const dt = porHuella.get(t.hr) || { e: [] };
+    const mas = (d.e || []).filter(x => !(dt.e || []).includes(x));
+    if (mas.length) evs.push(evento('etiquetas', { h: t.hr, mas, n: t._nombre }, ts));
+    if (d.u && !dt.u) evs.push(evento('usada', { h: t.hr, f: d.u.f, ...(d.u.n ? { nota: d.u.n } : {}), ...(d.u.por ? { marco: d.u.por } : {}), n: t._nombre }, ts));
+    if (mas.length || (d.u && !dt.u)) pasadas++;
+  }
+  aplicar(evs);
+  return { pasadas, sinPareja };
+}
+
 function fijarCliente(idBiblioteca, carpetaRel, cliente) {
   refrescar(); emparejar();
   const b = bibliotecas.porId(idBiblioteca);
@@ -414,7 +441,7 @@ function mudar(nueva) {
   if (nueva) {
     if (!path.isAbsolute(nueva)) throw new Error('Hace falta la ruta completa de la carpeta.');
     destino = path.resolve(nueva);
-    for (const b of bibliotecas.todas()) if (bibliotecas.dentro(destino, b.ruta)) throw new Error('Esa carpeta está dentro de una biblioteca de material. Elegí otra: junto a los originales no se escribe nada.');
+    for (const b of bibliotecas.locales()) if (bibliotecas.dentro(destino, b.ruta)) throw new Error('Esa carpeta está dentro de una biblioteca de material. Elegí otra: junto a los originales no se escribe nada.');
   }
   sincronizar();
   const llevar = []; const vistos = new Set();
@@ -463,4 +490,4 @@ function refrescar(minimo = 0) {
   return false;
 }
 
-module.exports = { emparejar() { emparejar(); indice.revestir(); }, iniciar, refrescar, etiquetar, marcarUso, fijarCliente, renombrarCliente, cambiarLista, fijarAutor, mudar, resumen, ubicacion, limpiar };
+module.exports = { emparejar() { emparejar(); indice.revestir(); }, iniciar, refrescar, etiquetar, marcarUso, pasarEtiquetas, fijarCliente, renombrarCliente, cambiarLista, fijarAutor, mudar, resumen, ubicacion, limpiar };

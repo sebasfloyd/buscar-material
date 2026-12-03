@@ -30,7 +30,31 @@ En todo lo que sigue, `buscar <algo>` quiere decir ese mismo lanzador con otro c
 
 ## 3. Qué carpeta indexar
 
-Preguntá: "¿En qué carpeta están las fotos y los videos? Puede ser un disco externo; si es así, conectalo". Con la respuesta:
+Preguntá: "¿Dónde están las fotos y los videos: en Google Drive, o en una carpeta de la compu o un disco externo?".
+
+### Si están en Google Drive
+
+No hace falta Google Drive para escritorio ni bajar nada: el buscador mira Drive directo y en la compu guarda solo miniaturas chicas (unos 20 KB por foto). Los originales no se descargan ni ocupan lugar.
+
+1. Decile: "Se va a abrir el navegador. Elegí la cuenta de Google que tiene el material y aceptá el permiso para ver tus archivos de Drive. Solo puede ver: no cambia ni borra nada. Puede aparecer un aviso de que Google no verificó la app: tocá Configuración avanzada y después Ir a Buscar material". Después:
+   ```
+   buscar drive conectar
+   ```
+   Espera hasta que la persona acepte (como mucho 5 minutos) y devuelve la cuenta conectada. Si el navegador no se abre solo, el comando muestra un enlace: pasáselo.
+2. Pedile el enlace de la carpeta de Drive con el material (en Drive: clic derecho en la carpeta, Compartir, Copiar enlace). Puede ser una unidad compartida. Con eso:
+   ```
+   buscar biblioteca agregar drive --carpeta "<enlace>" --nombre "<nombre corto>"
+   buscar estado
+   ```
+   Lo demás es igual que con una carpeta de la compu (abajo). Indexa entre 2 y 6 archivos por segundo, según la conexión.
+3. Si había instalado Google Drive para escritorio solo para esto, contale que ya no hace falta y ofrecé desinstalarlo para recuperar el espacio. Antes:
+   - Si esa compu ya tenía indexada la carpeta de Drive para escritorio como biblioteca, pasá sus etiquetas a la nueva y recién ahí quitala: `buscar etiquetas pasar "<biblioteca de antes>" "<nombre corto>"` y `buscar biblioteca quitar "<biblioteca de antes>"`.
+   - Preguntale si usa Drive para escritorio para otra cosa (otras carpetas, sincronizar el Escritorio). Si lo usa, no lo desinstales: alcanza con que en sus preferencias deje la carpeta en "Transmitir archivos" para que no ocupe el disco.
+   - Con su OK: en Mac, cerrá la app (`osascript -e 'quit app "Google Drive"'`) y mové `/Applications/Google Drive.app` a la Papelera; en Windows, pedile que lo desinstale desde Configuración > Aplicaciones (necesita sus permisos). Los archivos siguen en Drive: no se pierde nada.
+
+### Si están en la compu o en un disco
+
+Con la carpeta que te diga (si es un disco externo, que lo conecte):
 
 ```
 buscar biblioteca agregar "<carpeta>" --nombre "<nombre corto>"
@@ -43,19 +67,19 @@ Para esperar a que termine: `buscar indexar` (va mostrando el avance y al final 
 
 ## 4. Clientes
 
-Corré `buscar cliente`. Mostrale los nombres que salieron (son las subcarpetas de primer nivel) y preguntá si esos son sus clientes. Si no, corregí con `buscar cliente asignar "<carpeta>" "<Cliente>"` las que te diga.
+Corré `buscar cliente`. Mostrale los nombres que salieron (son las subcarpetas de primer nivel) y preguntá si esos son sus clientes. Si no, corregí con `buscar cliente asignar "<carpeta>" "<Cliente>"` las que te diga. En una biblioteca de Drive la carpeta se escribe con el nombre de la biblioteca adelante: `buscar cliente asignar "<biblioteca>/<subcarpeta>" "<Cliente>"`.
 
 ## 5. Abrir y mostrar
 
 `buscar abrir`. Comprobá que anda con una búsqueda de algo que seguro tenga, por ejemplo `buscar buscar "comida" --n 3` (tiene que devolver rutas). Después contale, corto:
 - Para abrirlo de nuevo: doble clic en **Buscar material**, en el Escritorio. No hace falta pasar por la Mente. Queda prendido y arranca solo al entrar a la compu, así que una pestaña abierta de otro día sigue andando; sin uso ocupa muy poca memoria.
-- Escribe lo que busca en español. Barra espaciadora para ver en grande, Enter para abrir.
+- Escribe lo que busca en español. Barra espaciadora para ver en grande, Enter para abrir (si está en Drive, se abre en Drive).
 - `T` para etiquetar y `U` para marcar una foto como ya usada.
 - La guía con capturas está en `guia.pdf`, dentro de la carpeta de la skill. Ofrecé abrírsela.
 
 ## 6. Actualizar
 
-`buscar actualizar`. Contale qué cambió con lo que devuelve.
+`buscar actualizar`. Contale qué cambió con lo que devuelve. Si viene de una versión anterior a la 4.0.0 y el material está en Google Drive, seguí el paso 3 ("Si están en Google Drive").
 
 Si responde que se instaló desde un zip, hace falta el zip de la versión nueva (se lo pasa quien le dio el buscador). Con ese archivo:
 
@@ -63,6 +87,8 @@ Si responde que se instaló desde un zip, hace falta el zip de la versión nueva
 2. Descomprimilo encima, igual que en el paso 1.
 3. `buscar preparar`
 4. `buscar abrir`
+
+Si la copia tiene cambios hechos a mano, `actualizar` (desde la 4.0.0) los guarda, actualiza y los vuelve a aplicar; si chocan, deja andando la versión nueva y dice en `cambiosLocales` dónde quedaron (una rama `respaldo-<fecha>` o un stash de git). Las versiones anteriores a la 4.0.0 no hacían esto: si `actualizar` responde "No pude traer la versión nueva… No se cambió nada" por cambios locales, hacelo a mano sin perder nada: `git -C "<skill>" branch respaldo-<fecha>`, `git -C "<skill>" stash push -u -m "cambios <fecha>"`, `git -C "<skill>" fetch`, `git -C "<skill>" reset --hard origin/main` y `git -C "<skill>" stash apply`; si el stash choca, dejá la versión nueva y contale dónde quedaron sus cambios. Después corré `buscar actualizar` otra vez para que reinicie el buscador.
 
 En los dos casos el índice y las etiquetas no se pierden: viven en `~/.mente-ai/buscar-material/`, fuera de la skill. `buscar version` dice cuál quedó instalada.
 

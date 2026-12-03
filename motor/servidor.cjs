@@ -13,6 +13,7 @@ const bibliotecas = require('./bibliotecas.cjs');
 const indexador = require('./indexador.cjs');
 const busqueda = require('./busqueda.cjs');
 const etiquetas = require('./etiquetas.cjs');
+const drive = require('./drive.cjs');
 
 const WEB = path.join(__dirname, '..', 'web', 'index.html');
 const MIN_INACTIVO = Number(process.env.BUSCAR_INACTIVIDAD_MIN || 30);
@@ -45,6 +46,7 @@ function ubicar(id) {
   if (!r) return null;
   const b = bibliotecas.porId(r.lib);
   if (!b) return null;
+  if (bibliotecas.esDrive(b)) return { r, b, drive: true, existe: !!r.gid && drive.conectado(), abs: drive.enlaceArchivo(r.gid) };
   let abs;
   try { abs = bibliotecas.rutaAbsoluta(b, r.rel); } catch { return null; }
   let existe = false;
@@ -69,6 +71,24 @@ function enviarArchivo(req, res, ruta, tipo, cache) {
   }
   res.writeHead(200, { ...cab, 'content-length': st.size });
   fs.createReadStream(ruta).on('error', () => res.destroy()).pipe(res);
+}
+
+// Un video de Drive se reproduce pidiéndole a Drive solo los pedazos que el reproductor va necesitando. No se guarda nada.
+async function pasarDeDrive(req, res, u) {
+  const ext = medios.extDe(u.r._nombre);
+  if (!MIME[ext]) { res.writeHead(415); return res.end(); }
+  try {
+    const rango = /^bytes=\d*-\d*$/.test(req.headers.range || '') ? req.headers.range : null;
+    const r = await drive.original(u.r.gid, rango);
+    if (!r.ok) { res.writeHead(r.status === 416 ? 416 : 404); try { await r.body?.cancel(); } catch {} return res.end(); }
+    const cab = { 'content-type': MIME[ext], 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+    for (const k of ['content-length', 'content-range']) { const v = r.headers.get(k); if (v) cab[k] = v; }
+    res.writeHead(r.status, cab);
+    const { Readable } = require('stream');
+    const flujo = Readable.fromWeb(r.body);
+    req.on('close', () => flujo.destroy());
+    flujo.on('error', () => res.destroy()).pipe(res);
+  } catch { if (!res.headersSent) res.writeHead(502); res.end(); }
 }
 
 function lanzar(cmd, args, opciones) {
@@ -105,7 +125,7 @@ async function elegirCarpeta(titulo) {
 
 async function exportar(ids, destino) {
   if (!destino || !path.isAbsolute(destino)) throw new Error('Hace falta la ruta completa de la carpeta de destino.');
-  for (const b of bibliotecas.todas()) if (bibliotecas.dentro(path.resolve(destino), b.ruta)) throw new Error('Elegí una carpeta fuera de las bibliotecas, así las copias no se mezclan con los originales.');
+  for (const b of bibliotecas.locales()) if (bibliotecas.dentro(path.resolve(destino), b.ruta)) throw new Error('Elegí una carpeta fuera de las bibliotecas, así las copias no se mezclan con los originales.');
   await fs.promises.mkdir(destino, { recursive: true });
   const copiadas = [], omitidas = [];
   for (const id of ids) {
@@ -116,19 +136,36 @@ async function exportar(ids, destino) {
     let n = 1, hecho = false;
     while (!hecho && n < 500) { // nunca pisa un archivo que ya esté en el destino
       const dest = path.join(destino, n === 1 ? base + ext : `${base} (${n})${ext}`);
-      try { await fs.promises.copyFile(u.abs, dest, fs.constants.COPYFILE_EXCL); copiadas.push(dest); hecho = true; }
-      catch (e) { if (e.code === 'EEXIST') n++; else { omitidas.push({ nombre: u.r._nombre, motivo: e.code === 'ENOSPC' ? 'no hay espacio' : 'no se pudo copiar' }); break; } }
+      try {
+        if (u.drive) await bajarDeDrive(u.r.gid, dest); // lo eligió la persona: acá sí se baja el original, solo a la carpeta de destino
+        else await fs.promises.copyFile(u.abs, dest, fs.constants.COPYFILE_EXCL);
+        copiadas.push(dest); hecho = true;
+      }
+      catch (e) { if (e.code === 'EEXIST') n++; else { omitidas.push({ nombre: u.r._nombre, motivo: e.code === 'ENOSPC' ? 'no hay espacio' : u.drive ? 'no se pudo bajar de Drive' : 'no se pudo copiar' }); break; } }
     }
   }
   return { destino, copiadas: copiadas.length, omitidas };
 }
+
+async function bajarDeDrive(gid, dest) {
+  const fd = await fs.promises.open(dest, 'wx'); // falla con EEXIST si ya hay un archivo con ese nombre
+  try {
+    const r = await drive.original(gid);
+    if (!r.ok) throw new Error('Drive respondió ' + r.status);
+    for await (const parte of r.body) await fd.write(parte);
+    await fd.close();
+  } catch (e) { await fd.close().catch(() => {}); await fs.promises.rm(dest, { force: true }); throw e; }
+}
+
+function estadoDrive() { const d = drive.leer(); return d && d.refresh ? { conectado: true, email: d.email || '' } : { conectado: false }; }
 
 function estadoGeneral() {
   const s = busqueda.resumen();
   const e = indexador.estado;
   return {
     version: indice.version, fotos: s.fotos, videos: s.videos, conError: s.conError, sinCuadros: s.sinCuadros,
-    bibliotecas: bibliotecas.todas().map(b => ({ id: b.id, uid: b.uid || '', nombre: b.nombre, ruta: b.ruta, conectada: bibliotecas.conectada(b), ...(s.libs.get(b.id) || { fotos: 0, videos: 0 }) })),
+    drive: estadoDrive(),
+    bibliotecas: bibliotecas.todas().map(b => ({ id: b.id, uid: b.uid || '', nombre: b.nombre, ruta: b.ruta, ...(b.tipo === 'drive' ? { tipo: 'drive' } : {}), conectada: bibliotecas.conectada(b), ...(s.libs.get(b.id) || { fotos: 0, videos: 0 }) })),
     clientes: s.clientes, anios: s.anios,
     ffmpeg: !!medios.buscarFfmpeg(),
     indexado: { activo: e.activo, fase: e.fase, biblioteca: e.biblioteca, total: e.total, hechas: e.hechas, porSeg: e.porSeg, falta: e.falta, aviso: e.aviso, ultimo: e.ultimo },
@@ -168,6 +205,10 @@ const rutas = {
   'POST /api/accion': async (req, res, c) => {
     const u = ubicar(c.id);
     if (!u) return error(res, 404, 'Ese archivo ya no está en el índice.');
+    if (u.drive) { // en Drive: se abre en el navegador (el archivo o la carpeta donde está)
+      const url = c.tipo === 'mostrar' ? drive.enlaceCarpeta(u.r.gp || u.b.carpeta) : u.abs;
+      return process.env.BUSCAR_SIN_NAVEGADOR || abrirConPrograma(url) ? json(res, 200, { ok: true, url }) : error(res, 500, 'No pude abrir el navegador.');
+    }
     if (!u.existe) return error(res, 200, bibliotecas.conectada(u.b) ? 'El archivo ya no está en esa carpeta. Actualizá la biblioteca.' : `El disco de "${u.b.nombre}" está desconectado.`);
     const ok = c.tipo === 'mostrar' ? mostrarEnCarpeta(u.abs) : c.tipo === 'abrir' ? abrirConPrograma(u.abs) : false;
     ok ? json(res, 200, { ok: true }) : error(res, 500, 'No pude abrirlo.');
@@ -182,6 +223,15 @@ const rutas = {
 
   'POST /api/bibliotecas': async (req, res, c) => {
     try {
+      if (c.accion === 'agregar' && c.drive) {
+        const id = drive.idDeCarpeta(c.drive);
+        if (!id) throw new Error('No reconozco ese enlace. Pegá el enlace de la carpeta de Drive (el que empieza con https://drive.google.com/drive/folders/).');
+        const info = await drive.carpeta(id);
+        const b = bibliotecas.agregarDrive(info, c.nombre);
+        try { b.subcarpetas = await drive.subcarpetasDe(info); bibliotecas.guardar(); } catch {}
+        etiquetas.emparejar(); indexador.indexar({}).then(alTerminarIndexado);
+        return json(res, 200, { ok: true, biblioteca: b });
+      }
       if (c.accion === 'agregar') { const b = bibliotecas.agregar(c.ruta, c.nombre); etiquetas.emparejar(); indexador.indexar({}).then(alTerminarIndexado); return json(res, 200, { ok: true, biblioteca: b }); }
       if (c.accion === 'mover') { const b = bibliotecas.mover(c.id, c.ruta); etiquetas.emparejar(); indice.tocar(); indexador.indexar({}).then(alTerminarIndexado); return json(res, 200, { ok: true, biblioteca: b }); }
       if (c.accion === 'quitar') {
@@ -200,6 +250,10 @@ const rutas = {
 
   'POST /api/etiquetar': async (req, res, c) => {
     try { json(res, 200, { ok: true, n: etiquetas.etiquetar(c.ids || [], c.agregar || [], c.quitar || []) }); } catch (e) { error(res, 200, e.message); }
+  },
+
+  'POST /api/pasar-etiquetas': async (req, res, c) => {
+    try { if (!bibliotecas.porId(c.de) || !bibliotecas.porId(c.a)) throw new Error('No encuentro esa biblioteca.'); json(res, 200, { ok: true, ...etiquetas.pasarEtiquetas(c.de, c.a) }); } catch (e) { error(res, 200, e.message); }
   },
 
   'POST /api/usar': async (req, res, c) => {
@@ -237,10 +291,18 @@ const rutas = {
   // De rutas completas a ids del índice, para etiquetar o marcar desde la línea de comandos
   'POST /api/por-rutas': async (req, res, c) => {
     const ids = [], faltan = [];
+    let porGid = null;
     for (let ruta of (c.rutas || []).slice(0, 5000)) {
       let id = 0;
+      const g = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]{10,})/.exec(String(ruta));
+      if (g) { // archivos de Drive: por su enlace
+        if (!porGid) { porGid = new Map(); for (const r of indice.archivos.values()) if (r.gid) porGid.set(r.gid, r.id); }
+        id = porGid.get(g[1]) || 0;
+        if (id) ids.push(id); else faltan.push(ruta);
+        continue;
+      }
       try { ruta = fs.realpathSync(ruta); } catch {}
-      for (const b of bibliotecas.todas()) {
+      for (const b of bibliotecas.locales()) {
         if (!bibliotecas.dentro(ruta, b.ruta)) continue;
         id = indice.porClave.get(indice.clave(b.id, path.relative(b.ruta, ruta).split(path.sep).join('/'))) || 0;
         if (id) break;
@@ -254,7 +316,10 @@ const rutas = {
 };
 
 function calcularEjemplos() { ocupado++; return busqueda.calcularEjemplos().catch(() => {}).finally(() => { ocupado--; }); }
-function alTerminarIndexado() { calcularEjemplos(); }
+function alTerminarIndexado() {
+  if (bibliotecas.todas().some(bibliotecas.esDrive)) etiquetas.emparejar(); // las subcarpetas de Drive se conocen al recorrer
+  calcularEjemplos();
+}
 function revisarNovedades() {
   if (bibliotecas.todas().length && !process.env.BUSCAR_SIN_REVISAR) indexador.indexar({}).then(alTerminarIndexado);
   else calcularEjemplos();
@@ -301,12 +366,17 @@ async function atender(req, res) {
   if (req.method === 'GET' && (m = /^\/original\/(\d+)$/.exec(ruta))) {
     const u = ubicar(m[1]);
     if (!u || !u.existe) { res.writeHead(404); return res.end(); }
+    if (u.drive) return pasarDeDrive(req, res, u);
     const ext = medios.extDe(u.abs);
     if (!MIME[ext]) { res.writeHead(415); return res.end(); }
     return enviarArchivo(req, res, u.abs, MIME[ext]);
   }
   if (req.method === 'GET' && (m = /^\/vista\/(\d+)$/.exec(ruta))) { // HEIC, RAW, PSD y TIFF: se convierten al vuelo para la vista rápida
     const u = ubicar(m[1]);
+    if (u && u.drive && u.existe) { // en Drive la vista grande es una miniatura grande que arma Drive: no se guarda
+      try { const buf = await drive.bajarMini(u.r.gid, 1600); res.writeHead(200, { 'content-type': /^\x89PNG/.test(buf.subarray(0, 4).toString('latin1')) ? 'image/png' : 'image/jpeg', 'cache-control': 'private, max-age=600', 'content-length': buf.length }); return res.end(buf); }
+      catch { res.writeHead(404); return res.end(); }
+    }
     if (!u || !u.existe || u.r.tipo !== 'f') { res.writeHead(404); return res.end(); }
     try {
       const { img, limpiar } = await medios.abrirFoto(u.abs);

@@ -169,6 +169,9 @@ async function vectorDeConsulta(texto) {
   return suma.map(x => x / n);
 }
 
+// sin tildes, mayúsculas ni espacios de más: "Umami " y "umami" son la misma etiqueta
+const normalizarEtiqueta = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
 const cache = new Map();
 // Devuelve { lista: [[id, puntaje, segundo|null, porNombre, seccion]], coinciden } con seccion 0 = coincidencia, 1 = relacionada.
 async function ordenar(p) {
@@ -263,6 +266,20 @@ async function ordenar(p) {
       }
     }
     const A = indice.archivos;
+    // si lo buscado es exactamente una etiqueta (el nombre de una pieza, "umami"), se muestra solo lo etiquetado así.
+    // Idea del equipo de NOA.
+    if (!esImagen && texto) {
+      const nt = normalizarEtiqueta(texto);
+      const yaEsta = new Map(res.map(x => [x[0], x]));
+      const exactas = [];
+      for (const r of A.values()) {
+        if (r.id === excluir || !pasa(r) || !(r._etiquetas || []).some(e => normalizarEtiqueta(e) === nt)) continue;
+        const x = yaEsta.get(r.id) || [r.id, 0, null, 1, 0, 0, 0];
+        x[3] = 1; x[4] = 0; if (x[5] == null) x[5] = 0;
+        exactas.push(x);
+      }
+      if (exactas.length) res = exactas;
+    }
     const porRelevancia = (a, b) => (b[5] + b[3] * BONO_NOMBRE) - (a[5] + a[3] * BONO_NOMBRE);
     if (p.orden === 'fecha' || p.orden === 'fecha_asc') {
       const d = p.orden === 'fecha' ? -1 : 1;
@@ -292,6 +309,7 @@ function ficha(r, puntaje, seg, nombre) {
     p: Math.round(puntaje * 1000) / 1000, t: seg, nm: nombre || 0,
     m: r.err || r.sinCuadros ? 0 : 1, e: r.err || '', v: r.mod % 100000,
     et: r._etiquetas, us: r._usada || 0, hr: r.hr ? 1 : 0,
+    ...(r.gid ? { g: r.gid } : {}), // en Google Drive: su id
   };
 }
 

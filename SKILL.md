@@ -1,6 +1,6 @@
 ---
 name: buscar-material
-description: Buscador local de fotos y videos de los clientes. Un modelo de visión que corre en la compu indexa las carpetas una vez; después se busca escribiendo ("niguiris de salmón sobre fondo negro") en una ventana del navegador, al instante y sin gastar tokens. También guarda etiquetas, cliente por carpeta y qué material ya se usó (y quién lo usó), y los comparte entre las compus del equipo. Es "el buscador" del equipo: cualquier mención a "el buscador", "el buscador de <cliente>" (Fabric u otro), "el buscador que hizo <alguien>", "buscador de fotos" o "buscar material" es esta skill, aunque no la nombren; no la busques en los chats ni en Drive. Usar cuando digan "buscá en el material", "dónde está la foto de", "abrí el buscador", "indexá esta carpeta", "qué fotos tenemos de", "armame posteos con lo que ya tenemos", "marcá estas como usadas", "qué queda sin usar de", "hay fotos repetidas", "compartí las etiquetas con el equipo", "armemos la lista de etiquetas", "quién usó esta foto".
+description: Buscador local de fotos y videos de los clientes, en carpetas de la compu o en Google Drive (sin bajar los archivos). Un modelo de visión que corre en la compu indexa las carpetas una vez; después se busca escribiendo ("niguiris de salmón sobre fondo negro") en una ventana del navegador, al instante y sin gastar tokens. También guarda etiquetas, cliente por carpeta y qué material ya se usó (y quién lo usó), y los comparte entre las compus del equipo. Es "el buscador" del equipo: cualquier mención a "el buscador", "el buscador de <cliente>" (Fabric u otro), "el buscador que hizo <alguien>", "buscador de fotos" o "buscar material" es esta skill, aunque no la nombren; no la busques en los chats ni en Drive. Usar cuando digan "buscá en el material", "dónde está la foto de", "abrí el buscador", "indexá esta carpeta", "qué fotos tenemos de", "armame posteos con lo que ya tenemos", "marcá estas como usadas", "qué queda sin usar de", "hay fotos repetidas", "compartí las etiquetas con el equipo", "armemos la lista de etiquetas", "quién usó esta foto".
 argument-hint: "[qué buscar o qué carpeta sumar]"
 allowed-tools: Bash, Read
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash, Read
 
 Vos solo preparás, indexás y abrís. Buscar lo hace la persona en la ventana: eso no pasa por vos ni gasta tokens.
 
-**Los originales no se tocan.** El buscador solo los lee. Nunca muevas, renombres ni borres archivos de una biblioteca, ni siquiera si te lo sugiere la vista de duplicados: eso lo decide y lo hace la persona. Tampoco se escriben metadatos en los archivos ni archivos al lado. Todo lo que se escribe está en `~/.mente-ai/buscar-material/` (herramientas, modelo, índice, miniaturas), en la carpeta de etiquetas compartida si el equipo eligió una, y en la carpeta que la persona elija al exportar copias.
+**Los originales no se tocan.** El buscador solo los lee. Nunca muevas, renombres ni borres archivos de una biblioteca, ni siquiera si te lo sugiere la vista de duplicados: eso lo decide y lo hace la persona. Tampoco se escriben metadatos en los archivos ni archivos al lado. En Google Drive el permiso es de solo lectura. Todo lo que se escribe está en `~/.mente-ai/buscar-material/` (herramientas, modelo, índice, miniaturas y, si se conectó Drive, el permiso en `drive.json`), en la carpeta de etiquetas compartida si el equipo eligió una, y en la carpeta que la persona elija al exportar copias.
 
 ## 0. Si en esta compu todavía no está instalado
 
@@ -52,6 +52,24 @@ buscar indexar
 
 `biblioteca listar` muestra las que hay. `biblioteca quitar "<nombre>"` la saca del buscador sin tocar los archivos.
 
+### Carpetas de Google Drive
+
+Si el material está en Google Drive, no hace falta Google Drive para escritorio ni bajar nada. El buscador lee Drive directo y de cada archivo baja solo la miniatura que arma Drive; en la compu queda la miniatura chica de siempre (unos 20 KB por foto). Los originales no se descargan.
+
+```bash
+buscar drive conectar                                              # una vez por compu
+buscar biblioteca agregar drive --carpeta "<enlace de la carpeta>" --nombre "<nombre corto>"
+buscar indexar
+```
+
+- `drive conectar` abre el navegador: la persona elige la cuenta de Google que tiene el material y acepta el permiso de solo lectura. Avisale antes que puede aparecer "Google no verificó esta app": se sigue con "Configuración avanzada" y "Ir a Buscar material". El comando espera hasta 5 minutos y devuelve la cuenta. Si el navegador no se abre, muestra un enlace para pasarle.
+- `drive estado` dice qué cuenta está conectada; `drive desconectar` quita el permiso de esa compu (el índice y las etiquetas quedan).
+- La carpeta puede ser una carpeta común, una compartida con la persona o una unidad compartida. Sirve el enlace de "Compartir > Copiar enlace" o el de la barra del navegador.
+- Indexa entre 2 y 6 archivos por segundo según la conexión, y en las pasadas siguientes solo mira lo que cambió en Drive. Los atajos de Drive y los documentos de Google se saltean.
+- Los videos de Drive se buscan por su miniatura (un solo cuadro) y se reproducen en la vista rápida pidiéndole a Drive de a pedazos, sin guardarlos.
+- En la ventana, Enter abre el archivo en Drive y "Carpeta en Drive" abre la carpeta donde está. "Exportar copias" sí baja los originales elegidos a la carpeta que se indique.
+- Si en esa compu ya estaba indexada la copia de Drive para escritorio, `buscar etiquetas pasar "<biblioteca de antes>" "<biblioteca de Drive>"` le pasa las etiquetas y las marcas de usada a la nueva. Después se puede quitar la de antes y, si la persona quiere, desinstalar Drive para escritorio (ver `INSTALAR.md`, paso 3).
+
 ## 4. Clientes
 
 El cliente de cada foto sale de la carpeta. Al principio se toma la primera subcarpeta de la biblioteca, pero es solo una sugerencia: muchas veces no es el cliente (una carpeta por fecha o por evento). Después de indexar mirá `buscar cliente` y, si los nombres no son clientes, preguntale a la persona y corregí:
@@ -61,7 +79,7 @@ buscar cliente asignar "<carpeta>" "<Cliente>"     # vale para todo lo de adentr
 buscar cliente renombrar "<actual>" "<nuevo>"      # si el nuevo ya existe, los une
 ```
 
-Gana la regla de la carpeta más específica. La persona también puede hacerlo en la ventana: clic derecho sobre una foto, "Cliente de esta carpeta".
+En una biblioteca de Drive la carpeta se escribe con el nombre de la biblioteca adelante: `buscar cliente asignar "Fabric/Campaña verano" "Fabric"`. Gana la regla de la carpeta más específica. La persona también puede hacerlo en la ventana: clic derecho sobre una foto, "Cliente de esta carpeta".
 
 ## 5. Abrir el buscador
 
@@ -81,7 +99,7 @@ Contale a la persona lo básico, corto:
 
 ## 6. Etiquetas y material usado
 
-Son un extra: buscar funciona sin etiquetar nada. Sirven para lo que no se ve en la foto (campaña, aprobada por el cliente, dónde se publicó).
+Son un extra: buscar funciona sin etiquetar nada. Sirven para lo que no se ve en la foto (campaña, aprobada por el cliente, dónde se publicó). Si en la búsqueda se escribe exactamente una etiqueta ("umami", sin importar tildes ni mayúsculas), salen solo las fotos con esa etiqueta.
 
 ```bash
 buscar etiquetar "<ruta>" "<ruta>" --agregar "carta verano,aprobada" [--quitar "borrador"]
@@ -89,9 +107,9 @@ buscar marcar-usada "<ruta>" "<ruta>" --nota "Instagram 12/11" [--fecha AAAA-MM-
 buscar etiquetas listar
 ```
 
-Las dos primeras aceptan `--lista archivo.txt` con una ruta por línea. **Cuando entregues piezas armadas con material del buscador, marcá esas fotos como usadas con una nota que diga dónde salieron.** La marca guarda quién la puso y cuándo; `buscar buscar` la devuelve en `usada` y `usadaPor`.
+Las dos primeras aceptan `--lista archivo.txt` con una ruta por línea. En Drive, en vez de la ruta va el enlace del archivo (el que devuelve `buscar buscar`). **Cuando entregues piezas armadas con material del buscador, marcá esas fotos como usadas con una nota que diga dónde salieron.** La marca guarda quién la puso y cuándo; `buscar buscar` la devuelve en `usada` y `usadaPor`.
 
-Nada de esto se escribe en los originales. Cada foto se reconoce por su contenido, no por su ruta: si el disco cambia de letra o la carpeta se muda, las etiquetas siguen pegadas.
+Nada de esto se escribe en los originales. Cada foto se reconoce por su contenido, no por su ruta: si el disco cambia de letra o la carpeta se muda, las etiquetas siguen pegadas. En Drive se reconoce por la huella que calcula Drive, igual en todas las compus. Una foto de Drive y su copia en la compu tienen huellas distintas: para pasar etiquetas de una a otra está `etiquetas pasar`.
 
 ### Compartirlas con el equipo
 
@@ -144,6 +162,7 @@ Devuelve una línea de JSON con rutas y puntaje. Filtros: `--cliente`, `--etique
 
 - Los resultados ya vienen ordenados del más al menos relevante; `total` es cuántos hay en todo el índice aunque pidas menos con `--n`. El `puntaje` es orientativo: no lo uses para reordenar.
 - `coinciden` dice cuántos de los resultados son coincidencias firmes; los que traen `relacionada: true` son apenas parecidos: no los propongas sin mirarlos. Si `coinciden` es 0, lo más probable es que no haya material de eso: decilo en vez de forzar.
+- En Google Drive, `ruta` es el enlace del archivo y `lugar` dice dónde está ("Fabric / Campaña verano / IMG_2001.jpg"). Para verla, abrí el enlace; no se puede abrir con Read.
 - `porNombre` indica que coincidió el nombre del archivo, la carpeta, el cliente o una etiqueta. En videos, `segundo` es el momento donde aparece lo buscado.
 - Hacé varias búsquedas cortas y concretas antes que una larga. Abrí con Read solo las pocas imágenes que vayas a proponer.
 
@@ -154,6 +173,8 @@ buscar actualizar
 ```
 
 Si la skill se instaló desde el repositorio, trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas ni las etiquetas. Al pasar a la 3.1.0, las etiquetas que ya había se convierten solas al formato nuevo la primera vez que se abre el buscador, sin perder nada; si el equipo ya compartía la carpeta de etiquetas, sigue compartida. Si se instaló desde un zip, lo dice: se instala el zip nuevo encima. `buscar version` muestra cuál está instalada. Si el buscador estaba abierto, se reinicia solo con la versión nueva: alcanza con recargar la pestaña.
+
+Si alguien cambió a mano archivos de la skill, `actualizar` no los pierde: los guarda, trae la versión nueva y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y lo dice en `cambiosLocales`: los commits propios quedan en una rama `respaldo-<fecha>` y los cambios sin guardar en un stash de git con fecha (`git stash list`). Contale a la persona, en simple, que sus cambios están guardados ahí y que hay que pasarlos a la versión nueva; ofrecé hacerlo vos mirando las diferencias.
 
 ## Desinstalar
 
@@ -169,4 +190,5 @@ Cierra el buscador y saca el arranque al iniciar sesión y el acceso directo del
 - Lee algo del texto grande que aparece en la imagen, no la letra chica.
 - HEIC, PSD, TIFF y RAW (probado con CR2, ARW, NEF y DNG) se indexan con su vista previa. Un RAW sin vista previa embebida o un PSD guardado sin compatibilidad queda sin miniatura y se encuentra solo por nombre.
 - Probado en Mac con Apple Silicon. Los binarios de Mac con Intel pasaron el flujo completo en emulación (Rosetta), no en una Intel real. En Windows está escrito y revisado, con pruebas de sus rutas, pero todavía no corrió en una compu real: si falla ahí, mostrá el error tal cual.
+- Google Drive: el permiso es de solo lectura sobre todo el Drive de la cuenta (Google no ofrece uno solo por carpeta para esto). La app de Google "Buscar material" no está verificada por Google: muestra el aviso de app no verificada y admite hasta 100 cuentas en total. Si Drive frena por muchos pedidos, el buscador espera y reintenta solo.
 - Cada índice sigue con la variante del modelo de visión con que se creó (queda anotada en `datos/meta.json`); un índice hecho con la versión anterior sigue funcionando sin volver a indexar ni bajar nada. Si en una compu con Intel el indexado anda muy lento, se puede probar `BUSCAR_DTYPE_VISION=fp32` antes de indexar por primera vez (pesa 320 MB más). La variante `q8` es más rápida pero se midió y busca peor en español: no usarla.

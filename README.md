@@ -8,6 +8,7 @@
 Un buscador de fotos y videos que corre en tu compu. Escribís lo que buscás ("niguiris de salmón sobre fondo negro") y aparece al instante, aunque los archivos se llamen `IMG_4203.jpg`.
 
 - **No sube nada a internet.** Un modelo de visión mira tus carpetas una vez, en tu compu, y arma un índice local.
+- **También en Google Drive, sin descargar nada.** Conectás tu cuenta (solo lectura) y busca en una carpeta o unidad compartida de Drive. En la compu quedan solo miniaturas chicas: los originales no se bajan ni ocupan el disco, y no hace falta Google Drive para escritorio.
 - **Buscar no gasta tokens.** La Mente solo instala y abre; después buscás vos en una ventana del navegador.
 - **Los originales no se tocan.** El buscador solo lee. No mueve, no renombra, no borra y no escribe nada dentro de tus carpetas de material.
 - Sirve también para marcar qué fotos ya se usaron, ponerles etiquetas y encontrar repetidas.
@@ -17,7 +18,7 @@ Un buscador de fotos y videos que corre en tu compu. Escribís lo que buscás ("
 
 - Mac o Windows, con la app de la Mente (o Claude Code).
 - Unos 650 MB libres y conexión a internet solo la primera vez (baja unos 600 MB).
-- Las carpetas con el material, en la compu o en un disco externo.
+- Las carpetas con el material, en la compu, en un disco externo o en Google Drive.
 
 ## Cómo se instala
 
@@ -35,7 +36,7 @@ La Mente te va a avisar cuánto tarda, te va a preguntar qué carpeta querés in
 
 1. Doble clic en **Buscar material** (o pedile a la Mente "abrí el buscador").
 2. Escribí lo que buscás, en español.
-3. Flechas para moverte, barra espaciadora para ver en grande, Enter para abrir el archivo.
+3. Flechas para moverte, barra espaciadora para ver en grande, Enter para abrir el archivo (si está en Drive, se abre en Drive).
 
 El buscador queda prendido y arranca solo al entrar a la compu, sin abrir nada: una pestaña abierta de otro día sigue andando. Sin uso ocupa muy poca memoria. Si no querés que arranque solo, pedile a la Mente "que el buscador no arranque solo".
 
@@ -46,6 +47,14 @@ La guía completa, con capturas, está en `guia.pdf`.
 | <picture>  <source media="(prefers-color-scheme: dark)" srcset="docs/inicio-oscuro.jpg">  <img src="docs/inicio-claro.jpg" alt="Pantalla inicial con la barra de búsqueda e ideas sacadas del propio material"></picture> | <picture>  <source media="(prefers-color-scheme: dark)" srcset="docs/vista-oscuro.jpg">  <img src="docs/vista-claro.jpg" alt="Vista en grande de una foto, con su carpeta, etiquetas y acciones"></picture> |
 
 <sub>Las fotos de las capturas son de dominio público, de Wikimedia Commons.</sub>
+
+## Material en Google Drive
+
+Pegá en el chat de la Mente:
+
+> Conectá el buscador a Google Drive y sumá esta carpeta: <enlace de la carpeta>.
+
+Se abre el navegador para que elijas tu cuenta y des permiso de solo lectura (puede aparecer un aviso de que Google no verificó la app: "Configuración avanzada" y "Ir a Buscar material"). El buscador baja solo las miniaturas que arma Drive. Si habías instalado Google Drive para escritorio solo para esto, ya no hace falta.
 
 ## Compartir las etiquetas con el equipo
 
