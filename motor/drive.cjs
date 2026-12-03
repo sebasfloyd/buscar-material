@@ -13,8 +13,8 @@ const U = require('./util.cjs');
 // Cliente OAuth "app de escritorio" del proyecto "Buscar material". En este tipo de cliente el id y el "secreto" no son
 // secretos (Google lo documenta así): van en el código. Se pueden reemplazar con BUSCAR_DRIVE_CLIENTE="id|secreto" o con
 // "driveCliente": { "id", "secreto" } en config.json.
-const CLIENTE_ID = '';
-const CLIENTE_SECRETO = '';
+const CLIENTE_ID = '361753425120-urqqlmeu5v0mee2ek3ss6990ll0vb051.apps.googleusercontent.com';
+const CLIENTE_SECRETO = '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';
 
 const ALCANCE = 'https://www.googleapis.com/auth/drive.readonly';
 const API = process.env.BUSCAR_DRIVE_API || 'https://www.googleapis.com/drive/v3';
