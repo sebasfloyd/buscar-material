@@ -99,7 +99,7 @@ Contale a la persona lo básico, corto:
 
 ## 6. Etiquetas y material usado
 
-Son un extra: buscar funciona sin etiquetar nada. Sirven para lo que no se ve en la foto (campaña, aprobada por el cliente, dónde se publicó).
+Son un extra: buscar funciona sin etiquetar nada. Sirven para lo que no se ve en la foto (campaña, aprobada por el cliente, dónde se publicó). Si en la búsqueda se escribe exactamente una etiqueta ("umami", sin importar tildes ni mayúsculas), salen solo las fotos con esa etiqueta.
 
 ```bash
 buscar etiquetar "<ruta>" "<ruta>" --agregar "carta verano,aprobada" [--quitar "borrador"]

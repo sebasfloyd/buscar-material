@@ -9,6 +9,7 @@
 - Etiquetas, "ya usada" y clientes por carpeta funcionan igual en Drive y viajan entre las compus del equipo.
 - Los videos de Drive se buscan por su miniatura (un cuadro), no por todo lo que muestran.
 - `actualizar` ya no se traba ni pierde nada si alguien cambió a mano archivos de la skill: los guarda, actualiza y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y avisa dónde quedaron los cambios.
+- Si lo que se escribe en la búsqueda es exactamente una etiqueta (sin importar tildes ni mayúsculas), por ejemplo el nombre de una pieza, se muestra solo lo etiquetado así. Idea del equipo de NOA.
 - `etiquetas pasar` copia etiquetas y marcas de usada de una biblioteca a otra con el mismo material (por ejemplo, de la copia de Drive para escritorio a la de Drive).
 
 ## 3.2.1 · diciembre 2026

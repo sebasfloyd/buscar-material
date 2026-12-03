@@ -178,6 +178,9 @@ try {
 
   r = await buscar('etiquetar', unaFoto.ruta, '--agregar', 'portada,aprobada');
   comprobar(r.j && r.j.etiquetadas === 1, 'etiquetar por enlace', r.out + r.err);
+  r = await buscar('etiquetar', unaFoto.ruta, '--agregar', 'Edición Umami');
+  r = await buscar('buscar', '  EDICION   umami ', '--n', '50');
+  comprobar(r.j && r.j.resultados.length === 1 && r.j.resultados[0].ruta === unaFoto.ruta, 'escribir el nombre exacto de una etiqueta muestra solo lo etiquetado así (sin tildes ni mayúsculas)', r.j && r.j.resultados.map(x => x.lugar));
   r = await buscar('marcar-usada', unaFoto.ruta, '--nota', 'Instagram');
   comprobar(r.j && r.j.marcadas === 1, 'marcar "ya usada" por enlace', r.out + r.err);
   r = await buscar('buscar', '', '--etiqueta', 'portada');
