@@ -8,6 +8,8 @@
 - La vista grande muestra una miniatura grande de Drive. Los videos se reproducen de a pedazos, sin guardarse. Enter abre el archivo en Drive; "Exportar copias" sí baja el original, solo de lo que se elija.
 - Etiquetas, "ya usada" y clientes por carpeta funcionan igual en Drive y viajan entre las compus del equipo.
 - Los videos de Drive se buscan por su miniatura (un cuadro), no por todo lo que muestran.
+- `actualizar` ya no se traba ni pierde nada si alguien cambió a mano archivos de la skill: los guarda, actualiza y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y avisa dónde quedaron los cambios.
+- `etiquetas pasar` copia etiquetas y marcas de usada de una biblioteca a otra con el mismo material (por ejemplo, de la copia de Drive para escritorio a la de Drive).
 
 ## 3.2.1 · diciembre 2026
 - La Mente reconoce el buscador aunque lo nombren distinto ("el buscador de Fabric", "el que hizo Maggie") en vez de buscarlo en los chats o en Drive.

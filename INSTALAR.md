@@ -88,6 +88,8 @@ Si responde que se instaló desde un zip, hace falta el zip de la versión nueva
 3. `buscar preparar`
 4. `buscar abrir`
 
+Si la copia tiene cambios hechos a mano, `actualizar` (desde la 4.0.0) los guarda, actualiza y los vuelve a aplicar; si chocan, deja andando la versión nueva y dice en `cambiosLocales` dónde quedaron (una rama `respaldo-<fecha>` o un stash de git). Las versiones anteriores a la 4.0.0 no hacían esto: si `actualizar` responde "No pude traer la versión nueva… No se cambió nada" por cambios locales, hacelo a mano sin perder nada: `git -C "<skill>" branch respaldo-<fecha>`, `git -C "<skill>" stash push -u -m "cambios <fecha>"`, `git -C "<skill>" fetch`, `git -C "<skill>" reset --hard origin/main` y `git -C "<skill>" stash apply`; si el stash choca, dejá la versión nueva y contale dónde quedaron sus cambios. Después corré `buscar actualizar` otra vez para que reinicie el buscador.
+
 En los dos casos el índice y las etiquetas no se pierden: viven en `~/.mente-ai/buscar-material/`, fuera de la skill. `buscar version` dice cuál quedó instalada.
 
 ## 7. Etiquetas compartidas por el equipo (solo si la Mente se comparte)

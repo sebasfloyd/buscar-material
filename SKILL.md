@@ -174,6 +174,8 @@ buscar actualizar
 
 Si la skill se instaló desde el repositorio, trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas ni las etiquetas. Al pasar a la 3.1.0, las etiquetas que ya había se convierten solas al formato nuevo la primera vez que se abre el buscador, sin perder nada; si el equipo ya compartía la carpeta de etiquetas, sigue compartida. Si se instaló desde un zip, lo dice: se instala el zip nuevo encima. `buscar version` muestra cuál está instalada. Si el buscador estaba abierto, se reinicia solo con la versión nueva: alcanza con recargar la pestaña.
 
+Si alguien cambió a mano archivos de la skill, `actualizar` no los pierde: los guarda, trae la versión nueva y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y lo dice en `cambiosLocales`: los commits propios quedan en una rama `respaldo-<fecha>` y los cambios sin guardar en un stash de git con fecha (`git stash list`). Contale a la persona, en simple, que sus cambios están guardados ahí y que hay que pasarlos a la versión nueva; ofrecé hacerlo vos mirando las diferencias.
+
 ## Desinstalar
 
 ```bash
