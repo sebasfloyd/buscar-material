@@ -2,7 +2,7 @@
 // Buscador local de fotos y videos. Uso: node buscar.cjs <comando>
 //   preparar | abrir | biblioteca agregar|listar|quitar | indexar | estado | buscar "<texto>" | duplicados | cerrar
 //   etiquetar | marcar-usada | etiquetas listar|compartir|estado|autor|lista | cliente asignar|renombrar | actualizar | version
-//   inicio [estado|poner|quitar] | desinstalar
+//   inicio [estado|poner|quitar] | desinstalar | drive conectar|estado|desconectar | biblioteca agregar drive --carpeta "<enlace>"
 // No necesita dependencias propias: las instala "preparar" en ~/.mente-ai/buscar-material.
 const path = require('path');
 const fs = require('fs');
@@ -209,15 +209,64 @@ function novedades(desde) { // entradas del CHANGELOG más nuevas que la versió
   for (const p of partes) { const v = p.split(/[\s·]/)[0]; if (v === desde) break; res.push({ version: v, cambios: p.split('\n').slice(1).map(l => l.replace(/^[-*]\s*/, '').trim()).filter(Boolean) }); }
   return res;
 }
+// Trae la versión nueva sin perder cambios hechos a mano en esta copia de la skill.
+// - Cambios sin guardar: se guardan en un "stash" de git con fecha, se actualiza y se vuelven a aplicar.
+// - Commits propios: quedan en una rama de respaldo con fecha y se intentan poner encima de la versión nueva.
+// Si algo choca, queda andando la versión nueva y los cambios siguen guardados (en el stash o en la rama): no se pierde nada.
+function traerVersionNueva(git) {
+  const corto = r => (r.stderr || r.stdout || '').trim().split('\n').slice(-2).join(' ');
+  const f = git('fetch', '--quiet');
+  if (f.status !== 0) salir('No pude traer la versión nueva: ' + corto(f) + '\nNo se cambió nada.');
+  const arriba = (git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}').stdout || '').trim() || 'origin/main';
+  const rama = (git('rev-parse', '--abbrev-ref', 'HEAD').stdout || '').trim();
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const fecha = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const sucio = (git('status', '--porcelain', '--untracked-files=normal').stdout || '').trim() !== '';
+  const commitsPropios = Number((git('rev-list', '--count', arriba + '..HEAD').stdout || '0').trim()) || 0;
+  const hayNuevo = Number((git('rev-list', '--count', 'HEAD..' + arriba).stdout || '0').trim()) || 0;
+  if (!hayNuevo) return null; // ya estaba al día: no se toca nada
+  const res = { sinGuardar: sucio, commits: commitsPropios };
+  if (rama === 'HEAD') salir('La copia de la skill no está en ninguna rama (git en "HEAD desacoplado"). No se cambió nada: revisala antes de actualizar.');
+  let stash = null;
+  if (sucio) {
+    const nombre = `buscar actualizar ${fecha}: cambios sin guardar`;
+    const r = git('stash', 'push', '--include-untracked', '-m', nombre);
+    if (r.status !== 0) salir('No pude guardar los cambios hechos a mano antes de actualizar: ' + corto(r) + '\nNo se cambió nada.');
+    stash = nombre;
+  }
+  if (commitsPropios) {
+    res.respaldo = `respaldo-${fecha}`;
+    git('branch', '-f', res.respaldo, 'HEAD');
+    const rb = git('rebase', arriba);
+    if (rb.status !== 0) { git('rebase', '--abort'); git('reset', '--hard', arriba); res.commitsReaplicados = false; }
+    else res.commitsReaplicados = true;
+  } else {
+    const m = git('merge', '--ff-only', arriba);
+    if (m.status !== 0) { if (stash) git('stash', 'pop'); salir('No pude traer la versión nueva: ' + corto(m) + '\nNo se cambió nada.'); }
+  }
+  if (stash) {
+    const ap = git('stash', 'apply', '--index');
+    const ap2 = ap.status === 0 ? ap : (git('reset', '--hard', 'HEAD'), git('clean', '-fd', '--quiet'), git('stash', 'apply'));
+    if (ap2.status === 0) { git('stash', 'drop'); res.sinGuardarReaplicados = true; }
+    else { git('reset', '--hard', 'HEAD'); git('clean', '-fd', '--quiet'); res.sinGuardarReaplicados = false; res.stash = stash; }
+  }
+  const ok = (!res.commits || res.commitsReaplicados) && (!res.sinGuardar || res.sinGuardarReaplicados);
+  res.nota = !res.commits && !res.sinGuardar ? undefined : ok
+    ? 'Esta copia tenía cambios hechos a mano: se guardaron, se actualizó y se volvieron a aplicar encima de la versión nueva.' + (res.respaldo ? ` Por las dudas, cómo estaba antes quedó en la rama "${res.respaldo}".` : '')
+    : 'Esta copia tenía cambios hechos a mano que chocan con la versión nueva. Quedó andando la versión nueva y los cambios no se perdieron: ' +
+      [res.respaldo && !res.commitsReaplicados ? `los commits están en la rama "${res.respaldo}" (git log ${res.respaldo})` : '', res.stash ? `los cambios sin guardar están en el stash "${res.stash}" (git stash list)` : ''].filter(Boolean).join(' y ') +
+      '. Hay que revisarlos y pasarlos a mano a la versión nueva.';
+  return res;
+}
+
 async function actualizar() {
   const antes = entorno().version, firma = firmaEntorno();
   if (!fs.existsSync(path.join(__dirname, '.git'))) {
     return console.log(JSON.stringify({ actualizado: false, version: antes, motivo: 'Esta copia se instaló desde un zip. Para actualizar, pedí el zip nuevo e instalalo encima: el índice y las etiquetas no se pierden porque viven fuera de la skill.' }));
   }
-  const git = (...a) => spawnSync('git', ['-C', __dirname, ...a], { encoding: 'utf8', windowsHide: true });
+  const git = (...a) => spawnSync('git', ['-C', __dirname, '-c', 'user.name=Buscar material', '-c', 'user.email=buscar-material@localhost', ...a], { encoding: 'utf8', windowsHide: true });
   if (git('--version').status !== 0) salir('No encuentro git en esta compu, así que no puedo traer la versión nueva.');
-  const r = git('pull', '--ff-only');
-  if (r.status !== 0) salir('No pude traer la versión nueva: ' + (r.stderr || r.stdout || '').trim().split('\n').slice(-2).join(' ') + '\nNo se cambió nada.');
+  const propios = traerVersionNueva(git);
   const ahora = entorno().version;
   const cambios = ahora === antes ? [] : novedades(antes);
   let preparado = false;
@@ -229,7 +278,7 @@ async function actualizar() {
     process.env.BUSCAR_AL_INICIO = '1'; // vuelve liviano: carga el modelo cuando alguien lo usa
     try { await asegurarServidor(); reiniciado = true; } catch {}
   }
-  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, cambios, herramientasReinstaladas: preparado || undefined, nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas y las etiquetas no se tocaron.' + (reiniciado ? ' El buscador se reinició con la versión nueva: alcanza con recargar la pestaña.' : '') }));
+  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, cambios, cambiosLocales: propios && (propios.commits || propios.sinGuardar) ? propios : undefined, herramientasReinstaladas: preparado || undefined, nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas y las etiquetas no se tocaron.' + (reiniciado ? ' El buscador se reinició con la versión nueva: alcanza con recargar la pestaña.' : '') }));
 }
 
 // ---------- servidor ----------
@@ -307,6 +356,7 @@ function abrirNavegador(url) {
 }
 
 function rutaDe(estado, it) {
+  if (it.g) return 'https://drive.google.com/file/d/' + it.g + '/view'; // en Google Drive: su enlace
   const b = estado.bibliotecas.find(x => x.id === it.l);
   return b ? path.join(b.ruta, ...(it.d ? it.d.split('/') : []), it.n) : it.n;
 }
@@ -330,7 +380,7 @@ async function idsDeRutas() {
   let rutas = args.splice(0);
   if (typeof lista === 'string' && lista) rutas = rutas.concat(fs.readFileSync(lista, 'utf8').split(/\r?\n/).map(x => x.trim()).filter(Boolean));
   if (!rutas.length) salir('Faltan las rutas de los archivos (o --lista archivo.txt).');
-  return api('POST', '/api/por-rutas', { rutas: rutas.map(r => path.resolve(r)) });
+  return api('POST', '/api/por-rutas', { rutas: rutas.map(r => /^https?:\/\//.test(r) ? r : path.resolve(r)) });
 }
 
 const comandos = {
@@ -350,7 +400,15 @@ const comandos = {
   async biblioteca() {
     const sub = args.shift();
     if (sub === 'agregar') {
-      const nombre = opcion('nombre', undefined);
+      const nombre = opcion('nombre', undefined), carpeta = opcion('carpeta', undefined);
+      if (args[0] === 'drive' || /^https:\/\/drive\.google\.com\//.test(args[0] || '')) { // una carpeta de Google Drive, sin bajar nada
+        if (args[0] === 'drive') args.shift();
+        const enlace = typeof carpeta === 'string' ? carpeta : args.shift();
+        if (!enlace) salir('Falta la carpeta de Drive. Ejemplo: biblioteca agregar drive --carpeta "https://drive.google.com/drive/folders/…" --nombre "Fabric"');
+        if (!require('./motor/drive.cjs').conectado()) salir('Primero hay que conectar Google Drive: corré "drive conectar".');
+        const r = await api('POST', '/api/bibliotecas', { accion: 'agregar', drive: enlace, nombre: typeof nombre === 'string' ? nombre : undefined });
+        return console.log(JSON.stringify({ agregada: { nombre: r.biblioteca.nombre, drive: r.biblioteca.ruta, subcarpetas: r.biblioteca.subcarpetas }, nota: 'El indexado arrancó solo. Baja solo las miniaturas de Drive: los originales no se descargan ni ocupan lugar en la compu. Seguilo con "estado" o "indexar".' }));
+      }
       const ruta = args.shift();
       if (!ruta) salir('Falta la carpeta. Ejemplo: node buscar.cjs biblioteca agregar "/Volumes/Disco/Clientes"');
       const r = await api('POST', '/api/bibliotecas', { accion: 'agregar', ruta: path.resolve(ruta), nombre: typeof nombre === 'string' ? nombre : undefined });
@@ -409,13 +467,14 @@ const comandos = {
       total: r.total, coinciden: r.coinciden, ms: r.ms,
       resultados: r.items.map((it, i) => {
         const o = { ruta: rutaDe(e, it), puntaje: it.p };
+        if (it.g) o.lugar = [e.bibliotecas.find(b => b.id === it.l)?.nombre, ...(it.d ? it.d.split('/') : []), it.n].filter(Boolean).join(' / ');
         if (i >= r.coinciden) o.relacionada = true;
         if (it.c) o.cliente = it.c;
         if (it.et && it.et.length) o.etiquetas = it.et;
         if (it.us) { o.usada = it.us.n ? it.us.f + ' · ' + it.us.n : it.us.f; if (it.us.por) o.usadaPor = it.us.por; }
         if (it.t != null) o.segundo = it.t;
         if (it.nm) o.porNombre = true;
-        if (!e.bibliotecas.find(b => b.id === it.l)?.conectada) o.desconectado = true;
+        if (!e.bibliotecas.find(b => b.id === it.l)?.conectada) o[it.g ? 'driveSinConectar' : 'desconectado'] = true;
         return o;
       }),
     }));
@@ -472,6 +531,15 @@ const comandos = {
       }));
     }
     if (sub === 'estado') return console.log(JSON.stringify(estadoCompartido(await api('GET', '/api/estado'))));
+    if (sub === 'pasar') { // etiquetas pasar "<biblioteca de antes>" "<biblioteca nueva>": por ejemplo, de la copia de Drive para escritorio a la de Drive
+      const e = await api('GET', '/api/estado');
+      const hallar = n => e.bibliotecas.find(x => x.id === n || x.nombre === n);
+      const de = hallar(args.shift()), a = hallar(args.shift());
+      if (!de || !a || de.id === a.id) salir('Uso: etiquetas pasar "<biblioteca de antes>" "<biblioteca nueva>" (los nombres de "biblioteca listar")');
+      await esperarIndexado(true);
+      const r = await api('POST', '/api/pasar-etiquetas', { de: de.id, a: a.id });
+      return console.log(JSON.stringify({ de: de.nombre, a: a.nombre, archivosConEtiquetasPasadas: r.pasadas, sinPareja: r.sinPareja || undefined, nota: 'Solo se sumaron etiquetas y marcas de usada; no se quitó nada. Ya se puede quitar la biblioteca de antes.' }));
+    }
     if (sub === 'autor') {
       const quien = args.shift();
       if (quien) await api('POST', '/api/etiquetas-ubicacion', { autor: quien });
@@ -503,9 +571,14 @@ const comandos = {
       if (!dir || nombre === undefined) salir('Uso: cliente asignar "<carpeta>" "<Cliente>"');
       const e = await api('GET', '/api/estado');
       let real = path.resolve(dir); try { real = fs.realpathSync(real); } catch {}
-      const b = e.bibliotecas.filter(x => { const rel = path.relative(x.ruta, real); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); })[0];
-      if (!b) salir('Esa carpeta no está dentro de ninguna biblioteca. Mirá "biblioteca listar".');
-      const carpeta = path.relative(b.ruta, real).split(path.sep).join('/');
+      let b = e.bibliotecas.filter(x => x.tipo !== 'drive' && (() => { const rel = path.relative(x.ruta, real); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); })())[0];
+      let carpeta = b ? path.relative(b.ruta, real).split(path.sep).join('/') : '';
+      if (!b) { // bibliotecas de Drive: "<nombre de la biblioteca>/<subcarpeta>"
+        const partes = dir.split(/[\\/]/).filter(Boolean);
+        b = e.bibliotecas.find(x => x.tipo === 'drive' && x.nombre === partes[0]);
+        carpeta = partes.slice(1).join('/');
+      }
+      if (!b) salir('Esa carpeta no está dentro de ninguna biblioteca. Mirá "biblioteca listar". En Drive se escribe "<biblioteca>/<subcarpeta>".');
       await api('POST', '/api/cliente', { accion: 'regla', lib: b.id, carpeta, cliente: nombre });
       return console.log(JSON.stringify({ biblioteca: b.nombre, carpeta: carpeta || '(toda)', cliente: nombre }));
     }
@@ -517,6 +590,29 @@ const comandos = {
     }
     const e = await api('GET', '/api/estado');
     console.log(JSON.stringify({ clientes: e.clientes.map(c => ({ nombre: c.nombre, archivos: c.n })), reglas: e.etq.reglas }));
+  },
+
+  // drive conectar · drive estado · drive desconectar: la cuenta de Google con la que se ve el material de Drive
+  async drive() {
+    const sub = args.shift() || 'estado';
+    const drive = require('./motor/drive.cjs');
+    U.asegurarCarpetas();
+    if (sub === 'conectar') {
+      if (!drive.cliente().id) salir('Esta versión del buscador no trae el cliente de Google. Actualizá con "buscar actualizar".');
+      console.error('Se abrió el navegador: elegí la cuenta de Google que tiene el material y aceptá el permiso para ver los archivos de Drive.');
+      let r;
+      try { r = await drive.conectar({ alAbrir: url => console.error('Si no se abrió solo, entrá a este enlace:\n' + url), sinNavegador: !!process.env.BUSCAR_SIN_NAVEGADOR }); }
+      catch (e) { salir(e.message); }
+      const puerto = await servidorVivo();
+      if (puerto) await pedir(puerto, 'POST', '/api/indexar', {}).catch(() => {}); // si ya había bibliotecas de Drive, se ponen al día
+      return console.log(JSON.stringify({ conectado: true, email: r.email, nota: 'Listo. Solo puede ver (no cambia ni borra nada en Drive). Los originales no se descargan.' }));
+    }
+    if (sub === 'estado') return console.log(JSON.stringify(await drive.estado()));
+    if (sub === 'desconectar') {
+      const r = await drive.desconectar();
+      return console.log(JSON.stringify({ ...r, nota: 'Se quitó el permiso de esta compu. El índice y las etiquetas quedan; para volver: "drive conectar".' }));
+    }
+    salir('Uso: drive conectar | drive estado | drive desconectar');
   },
 
   async actualizar() { await actualizar(); },
@@ -564,7 +660,7 @@ const comandos = {
   },
 
   async ayuda() {
-    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar · version · cerrar · inicio [estado|quitar|poner] · desinstalar');
+    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · drive conectar|estado|desconectar · biblioteca agregar drive --carpeta "<enlace de Drive>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · etiquetas pasar "<de>" "<a>" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar · version · cerrar · inicio [estado|quitar|poner] · desinstalar');
   },
 };
 

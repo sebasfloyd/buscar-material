@@ -1,5 +1,14 @@
 # Cambios
 
+## 4.0.0 · diciembre 2026
+- Busca en Google Drive sin bajar los archivos a la compu. Ya no hace falta Google Drive para escritorio ni ocupar el disco con los originales.
+- Comandos nuevos: `drive conectar` (se elige la cuenta de Google en el navegador y se da permiso de solo lectura), `drive estado` y `drive desconectar`.
+- `biblioteca agregar drive --carpeta "<enlace>"` suma una carpeta de Drive o una unidad compartida. En la ventana también se puede pegar el enlace en "Escribir la ruta".
+- De cada archivo de Drive baja solo la miniatura que arma Drive, la mira y guarda la miniatura chica de siempre. Los cambios en Drive se detectan solos y solo se vuelve a mirar lo que cambió.
+- La vista grande muestra una miniatura grande de Drive. Los videos se reproducen de a pedazos, sin guardarse. Enter abre el archivo en Drive; "Exportar copias" sí baja el original, solo de lo que se elija.
+- Etiquetas, "ya usada" y clientes por carpeta funcionan igual en Drive y viajan entre las compus del equipo.
+- Los videos de Drive se buscan por su miniatura (un cuadro), no por todo lo que muestran.
+
 ## 3.2.1 · diciembre 2026
 - La Mente reconoce el buscador aunque lo nombren distinto ("el buscador de Fabric", "el que hizo Maggie") en vez de buscarlo en los chats o en Drive.
 - Si en esa compu todavía no está instalado, lo dice y ofrece instalarlo, en vez de decir que no existe.

@@ -441,7 +441,9 @@ function reloj(s) { s = Math.round(s); const m = Math.floor(s / 60); return (m >
 function plural(n, uno, muchos) { return nf.format(n) + ' ' + (n === 1 ? uno : muchos); }
 function bib(id) { return est && est.bibliotecas.find(b => b.id === id); }
 function conectado(it) { const b = bib(it.l); return !!(b && b.conectada); }
-function rutaDe(it) { const b = bib(it.l); const s = est.sep; return (b ? b.ruta : '') + s + (it.d ? it.d.split('/').join(s) + s : '') + it.n; }
+const enDrive = it => !!(it && it.g);
+const desconexion = it => enDrive(it) ? 'Google Drive sin conectar' : 'disco desconectado';
+function rutaDe(it) { if (enDrive(it)) return 'https://drive.google.com/file/d/' + it.g + '/view'; const b = bib(it.l); const s = est.sep; return (b ? b.ruta : '') + s + (it.d ? it.d.split('/').join(s) + s : '') + it.n; }
 function mini(it) { return '/mini/' + it.id + '?v=' + it.v + (it.k === 'v' && it.t != null ? '&t=' + it.t : ''); }
 function lugar(it) { const b = bib(it.l); return [b ? b.nombre : '', ...(it.d ? it.d.split('/') : [])].filter(Boolean).join(' › '); }
 
@@ -613,7 +615,7 @@ function pintarPie() {
   const it = actual();
   const r = $('#ruta-pie');
   r.innerHTML = '';
-  if (it) { r.append(el('b', '', it.n), '   ' + lugar(it) + (it.et && it.et.length ? '  ·  ' + it.et.join(', ') : '') + (it.us ? '  ·  ' + textoUso(it.us) : '') + (conectado(it) ? '' : ' · disco desconectado')); r.title = rutaDe(it); }
+  if (it) { r.append(el('b', '', it.n), '   ' + lugar(it) + (it.et && it.et.length ? '  ·  ' + it.et.join(', ') : '') + (it.us ? '  ·  ' + textoUso(it.us) : '') + (conectado(it) ? '' : ' · ' + desconexion(it))); r.title = rutaDe(it); }
   const s = $('#seleccion');
   s.classList.toggle('ver', E.sel.size > 0);
   document.body.classList.toggle('con-sel', E.sel.size > 0);
@@ -691,9 +693,9 @@ function menuDeItem(x, y) {
   const varios = E.sel.has(it.id) && E.sel.size > 1;
   abrirMenu(x, y, [
     { t: 'Vista rápida', k: 'Espacio', f: abrirVista },
-    { t: 'Abrir', k: '↩', f: () => accion('abrir', it) },
-    { t: TXT_MOSTRAR, f: () => accion('mostrar', it) },
-    { t: varios ? `Copiar ${E.sel.size} rutas` : 'Copiar ruta', k: (MAC ? '⌘' : 'Ctrl ') + 'C', f: () => copiarRutas(objetivos()) },
+    { t: enDrive(it) ? 'Abrir en Drive' : 'Abrir', k: '↩', f: () => accion('abrir', it) },
+    { t: enDrive(it) ? 'Mostrar la carpeta en Drive' : TXT_MOSTRAR, f: () => accion('mostrar', it) },
+    { t: varios ? `Copiar ${E.sel.size} rutas` : enDrive(it) ? 'Copiar enlace' : 'Copiar ruta', k: (MAC ? '⌘' : 'Ctrl ') + 'C', f: () => copiarRutas(objetivos()) },
     null,
     { t: 'Buscar parecidas', f: () => buscarParecidas(it) },
     { t: E.sel.has(it.id) ? 'Quitar de la selección' : 'Sumar a la selección', f: () => { alternar(it); pintar(); pintarPie(); } },
@@ -863,6 +865,9 @@ function abrirVista() {
   vr.querySelector('#vr-datos').textContent = datosVR();
   vr.querySelector('#vr-datos').title = rutaDe(it);
   vr.querySelector('[data-a="sel"]').textContent = E.sel.has(it.id) ? 'Quitar de la selección' : 'Sumar a la selección';
+  vr.querySelector('[data-a="mostrar"]').textContent = enDrive(it) ? 'Carpeta en Drive' : TXT_MOSTRAR;
+  vr.querySelector('[data-a="abrir"]').textContent = enDrive(it) ? 'Abrir en Drive' : 'Abrir';
+  vr.querySelector('[data-a="copiar"]').textContent = enDrive(it) ? 'Copiar enlace' : 'Copiar ruta';
   medio.innerHTML = '';
   const hay = conectado(it);
   // tamaño de la ventana según la proporción del archivo, para que no salte al cargar
@@ -880,12 +885,12 @@ function abrirVista() {
   } else {
     ponerMini(medio, it, w, h);
     if (!it.m) aviso = it.e ? 'Sin vista previa: ' + it.e : it.k === 'v' ? 'Sin vista previa. Usá "Abrir" para verlo.' : 'Sin vista previa';
-    else if (!hay) aviso = 'Disco desconectado. Esta es la miniatura guardada.';
+    else if (!hay) aviso = enDrive(it) ? 'Google Drive no está conectado. Esta es la miniatura guardada.' : 'Disco desconectado. Esta es la miniatura guardada.';
     else if (it.k === 'v') aviso = 'Este formato se ve con "Abrir".';
     else {
       const grande = new Image(); const id = vr._id;
       grande.onload = () => { if (vr && vr._id === id) { const m = medio.querySelector('img'); if (m) { m.src = grande.src; m.classList.remove('borrosa'); } } };
-      grande.src = (VE_NAVEGADOR.test(it.n) ? '/original/' : '/vista/') + it.id + '?v=' + it.v;
+      grande.src = (VE_NAVEGADOR.test(it.n) && !enDrive(it) ? '/original/' : '/vista/') + it.id + '?v=' + it.v; // en Drive: una miniatura grande, no el original
     }
   }
   if (aviso) ponerAviso(medio, aviso);
@@ -1132,12 +1137,13 @@ function pintarPanel() {
   if (!est.bibliotecas.length) panel.append(el('p', 'nota', 'Agregá la carpeta donde está el material. Cada subcarpeta de primer nivel se toma como un cliente.'));
   for (const b of est.bibliotecas) {
     const f = el('div', 'bib' + (b.conectada ? '' : ' off')), d = el('div');
-    d.append(el('b', '', b.nombre + (b.conectada ? '' : ' · desconectada')), el('small', '', '\u200e' + b.ruta));
+    d.append(el('b', '', b.nombre + (b.tipo === 'drive' ? ' · Google Drive' : '') + (b.conectada ? '' : b.tipo === 'drive' ? ' · sin conectar' : ' · desconectada')), el('small', '', '\u200e' + b.ruta));
     d.lastChild.title = b.ruta;
     const cuenta = el('span', '', nf.format(b.fotos + b.videos)); cuenta.style.cssText = 'color:var(--texto-2);font-variant-numeric:tabular-nums';
     const x = el('button', 'quitar', 'Quitar'); x.title = 'La saca del buscador. No borra ningún archivo.';
     x.onclick = () => abrirMenu(0, 0, [{ titulo: 'Los archivos no se tocan' }, { t: `Quitar "${b.nombre}" del buscador`, f: async () => { try { await api('/api/bibliotecas', { accion: 'quitar', id: b.id }); await refrescar(); buscar(); } catch (e) { avisar(e.message); } } }], x);
-    if (!b.conectada) { const m = el('button', 'quitar', 'Reubicar'); m.title = 'Si el disco cambió de letra o la carpeta se mudó, elegí dónde está ahora. No se vuelve a indexar.'; m.onclick = () => reubicar(b); f.append(el('span', 'punto'), d, cuenta, m, x); } else f.append(el('span', 'punto'), d, cuenta, x);
+    if (b.tipo === 'drive' && !b.conectada) { x.title += ' Para conectar Drive: pedile a la Mente "conectá Google Drive al buscador".'; f.append(el('span', 'punto'), d, cuenta, x); }
+    else if (!b.conectada) { const m = el('button', 'quitar', 'Reubicar'); m.title = 'Si el disco cambió de letra o la carpeta se mudó, elegí dónde está ahora. No se vuelve a indexar.'; m.onclick = () => reubicar(b); f.append(el('span', 'punto'), d, cuenta, m, x); } else f.append(el('span', 'punto'), d, cuenta, x);
     panel.append(f);
   }
   const x = est.indexado;
@@ -1167,7 +1173,7 @@ function pintarPanel() {
   const man = el('button', 'enlace', 'Escribir la ruta'); man.style.marginLeft = 'auto'; man.onclick = () => { rutaManual = !rutaManual; reubicando = null; pintarPanel(); const r = $('#ruta-nueva'); if (r) r.focus(); };
   ac.append(man); panel.append(ac);
   if (rutaManual) {
-    const f = el('div', 'ruta-manual'), i = el('input', 'entrada'); i.id = 'ruta-nueva'; i.placeholder = est.sistema === 'win' ? 'D:\\Clientes' : '/Volumes/Disco/Clientes'; i.spellcheck = false; if (foco != null) i.value = foco;
+    const f = el('div', 'ruta-manual'), i = el('input', 'entrada'); i.id = 'ruta-nueva'; i.placeholder = (est.sistema === 'win' ? 'D:\\Clientes' : '/Volumes/Disco/Clientes') + ' o el enlace de una carpeta de Drive'; i.spellcheck = false; if (foco != null) i.value = foco;
     const b = el('button', 'boton', reubicando ? 'Reubicar' : 'Agregar');
     const ir = async () => { const v = i.value.trim(); if (!v) return; if (!reubicando) return sumarBiblioteca(v); try { await api('/api/bibliotecas', { accion: 'mover', id: reubicando, ruta: v }); reubicando = null; rutaManual = false; avisar('Biblioteca reubicada'); refrescar(); } catch (e) { avisar(e.message, 4500); } };
     b.onclick = ir; i.onkeydown = e => { if (e.key === 'Enter') ir(); e.stopPropagation(); };
@@ -1191,7 +1197,7 @@ async function agregarCarpeta() {
   } catch (e) { avisar(e.message); }
 }
 async function sumarBiblioteca(ruta) {
-  try { const r = await api('/api/bibliotecas', { accion: 'agregar', ruta }); rutaManual = false; avisar(`"${r.biblioteca.nombre}" agregada. Ya se está indexando.`); await refrescar(); }
+  try { const r = await api('/api/bibliotecas', /^https:\/\/drive\.google\.com\//.test(ruta) ? { accion: 'agregar', drive: ruta } : { accion: 'agregar', ruta }); rutaManual = false; avisar(`"${r.biblioteca.nombre}" agregada. Ya se está indexando.`); await refrescar(); }
   catch (e) { avisar(e.message, 4500); }
 }
 $('#b-bibs').onclick = abrirPanel;

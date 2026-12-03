@@ -292,6 +292,7 @@ function ficha(r, puntaje, seg, nombre) {
     p: Math.round(puntaje * 1000) / 1000, t: seg, nm: nombre || 0,
     m: r.err || r.sinCuadros ? 0 : 1, e: r.err || '', v: r.mod % 100000,
     et: r._etiquetas, us: r._usada || 0, hr: r.hr ? 1 : 0,
+    ...(r.gid ? { g: r.gid } : {}), // en Google Drive: su id
   };
 }
 

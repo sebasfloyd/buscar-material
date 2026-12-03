@@ -27,6 +27,9 @@ jobs:
       - name: Flujo completo con el lanzador real
         if: always()
         run: node pruebas/ci.mjs
+      - name: Google Drive contra un Drive de mentira
+        if: always()
+        run: node pruebas/drive.mjs
       - name: Capturas de la interfaz
         if: always()
         working-directory: pruebas

@@ -5,6 +5,7 @@ const indice = require('./indice.cjs');
 const medios = require('./medios.cjs');
 const modelo = require('./modelo.cjs');
 const bibliotecas = require('./bibliotecas.cjs');
+const drive = require('./drive.cjs');
 
 const SALTEAR = new Set(['node_modules', '__macosx', '$recycle.bin', 'system volume information', 'cache', 'caches', 'tmp', 'temp', 'thumbs', 'thumbnails', '.thumbnails', 'lost+found', 'recycler', 'adobe premiere pro auto-save', 'adobe premiere pro video previews', 'adobe premiere pro audio previews', 'render files', 'proxies']);
 const SALTEAR_SUFIJO = ['.photoslibrary', '.lrdata', '.app', '.fcpbundle', '.imovielibrary', '.tmp'];
@@ -47,6 +48,11 @@ async function recorrer(raiz) {
     if (estado.cancelar) break;
   }
   return hallados;
+}
+
+// En Drive el tipo sale del nombre y, si el nombre no tiene extensión conocida, del tipo de archivo que informa Drive.
+function tipoDrive(nombre, mime) {
+  return medios.tipoDe(nombre) || (/^image\/(jpeg|png|webp|gif|heic|heif|tiff|avif)$/.test(mime) ? 'f' : /^video\//.test(mime) ? 'v' : null);
 }
 
 async function prepararFoto(t) {
@@ -116,6 +122,39 @@ async function indexarVideo(t) {
   } finally { if (v) v.limpiar(); }
 }
 
+// Archivos de Drive: solo se baja la miniatura que arma Drive (unos KB), se pasa por el modelo y se descarta.
+// En el disco queda la miniatura chica de siempre (la de la grilla), nunca el original.
+async function prepararDrive(t) {
+  try {
+    const buf = await drive.bajarMini(t.gid, 512, t.mini);
+    const d = await medios.derivar(medios.sharp()(buf, { failOn: 'none' }).rotate());
+    return d;
+  } catch (e) { return { error: e.codigo === 'desconectado' ? e.message : 'Drive no tiene vista previa de este archivo' + (e.codigo === 'sin-mini' || /\(4\d\d\)/.test(e.message) ? '' : ' (' + String(e.message).slice(0, 80) + ')') }; }
+}
+
+async function indexarDrive(lote, preparadas) {
+  const buenas = [];
+  preparadas.forEach((p, i) => { if (!p.error) buenas.push(i); });
+  let vecs = [];
+  if (buenas.length) {
+    try { vecs = await modelo.vectoresDeImagenes(buenas.map(i => preparadas[i].tensor)); }
+    catch { for (const i of buenas) preparadas[i] = { error: 'El modelo no pudo leer la imagen' }; buenas.length = 0; }
+  }
+  for (let i = 0; i < lote.length; i++) {
+    const t = lote[i], p = preparadas[i], reg = registroBase(t);
+    Object.assign(reg, { gid: t.gid, gp: t.gp, hr: drive.huella(t) });
+    if (t.w) { reg.w = t.w; reg.h = t.h; }
+    if (t.dur) reg.dur = t.dur;
+    if (t.fecha) reg.fecha = t.fecha;
+    if (p.error) { reg.err = p.error; indice.guardar(reg, []); continue; }
+    if (!reg.w) { reg.w = p.w; reg.h = p.h; }
+    reg.dh = p.dh;
+    if (p.bc) reg.bc = p.bc;
+    await medios.guardarMini(reg.id, null, p.mini);
+    indice.guardar(reg, [vecs[buenas.indexOf(i)]]);
+  }
+}
+
 // Índices hechos con una versión anterior: el color de borde sale de la miniatura guardada y la huella, del original si está a mano.
 // No pasa por el modelo, así que es rápido y no hace falta volver a indexar.
 async function completar() {
@@ -127,7 +166,7 @@ async function completar() {
     if (estado.cancelar) break;
     let cambio = false;
     if (!r.bc && r.vn) { try { const c = await medios.colorDeMini(medios.rutaMini(r.id)); if (c) { r.bc = c; cambio = true; } } catch { r.bc = [0, 0, 0, 0]; } }
-    if (!r.hr) { const b = bibliotecas.porId(r.lib); if (b && bibliotecas.conectada(b)) { try { r.hr = await medios.hashRapido(bibliotecas.rutaAbsoluta(b, r.rel), r.tam); cambio = true; } catch {} } }
+    if (!r.hr) { const b = bibliotecas.porId(r.lib); if (b && !bibliotecas.esDrive(b) && bibliotecas.conectada(b)) { try { r.hr = await medios.hashRapido(bibliotecas.rutaAbsoluta(b, r.rel), r.tam); cambio = true; } catch {} } }
     if (cambio) indice.reescribir(r);
     if (++n % 200 === 0) await new Promise(x => setImmediate(x));
   }
@@ -155,8 +194,16 @@ async function indexar(opciones = {}) {
       if (opciones.biblioteca && opciones.biblioteca !== b.id) continue;
       estado.biblioteca = b.nombre; alCambiar();
       let hallados;
-      try { if (!fs.statSync(b.ruta).isDirectory()) throw 0; hallados = await recorrer(b.ruta); }
-      catch { resumen.desconectadas.push(b.nombre); continue; }
+      if (bibliotecas.esDrive(b)) {
+        try {
+          const r = await drive.recorrer(b, { tipoDe: tipoDrive, saltear: saltearCarpeta, cancelado: () => estado.cancelar });
+          hallados = r.hallados;
+          if (JSON.stringify(b.subcarpetas || []) !== JSON.stringify(r.subcarpetas)) { b.subcarpetas = r.subcarpetas; bibliotecas.guardar(); }
+        } catch (e) { resumen.desconectadas.push(b.nombre); estado.aviso = `"${b.nombre}" (Google Drive): ${String(e.message || e).slice(0, 200)}`; continue; }
+      } else {
+        try { if (!fs.statSync(b.ruta).isDirectory()) throw 0; hallados = await recorrer(b.ruta); }
+        catch { resumen.desconectadas.push(b.nombre); continue; }
+      }
       if (estado.cancelar) break;
       const actuales = [...indice.archivos.values()].filter(r => r.lib === b.id);
       if (!hallados.length && actuales.length) { // carpeta vacía donde antes había material: probablemente el disco no montó bien
@@ -169,10 +216,10 @@ async function indexar(opciones = {}) {
         const id = indice.porClave.get(indice.clave(b.id, h.rel));
         const r = id && indice.archivos.get(id);
         const igual = r && r.tam === h.tam && r.mod === h.mod;
-        const reintento = igual && (opciones.reintentar ? (r.err || r.sinCuadros) : (r.sinCuadros && hayFfmpeg));
+        const reintento = igual && (opciones.reintentar ? (r.err || r.sinCuadros) : h.gid ? (r.err && h.mini) : (r.sinCuadros && hayFfmpeg)); // en Drive, una vista previa que antes faltaba y ahora está
         if (igual && !reintento) continue;
         if (r && !igual) resumen.modificadas++; else if (!r) resumen.nuevas++;
-        cola.push({ ...h, lib: b.id, abs: path.join(b.ruta, ...h.relDisco.split('/')) });
+        cola.push(h.gid ? { ...h, lib: b.id, drive: true } : { ...h, lib: b.id, abs: path.join(b.ruta, ...h.relDisco.split('/')) });
       }
       for (const r of actuales) if (!vistos.has(r.rel)) { medios.borrarMinis(r.id, r.ts); indice.borrar(r.id); resumen.borradas++; }
     }
@@ -180,7 +227,22 @@ async function indexar(opciones = {}) {
     estado.fase = 'indexando'; estado.total = cola.length; estado.inicioProceso = Date.now(); alCambiar();
     if (cola.length) await modelo.vision();
     estado.inicioProceso = Date.now();
-    const fotos = cola.filter(t => t.tipo === 'f'), videos = cola.filter(t => t.tipo === 'v');
+    const enDrive = cola.filter(t => t.drive), fotos = cola.filter(t => !t.drive && t.tipo === 'f'), videos = cola.filter(t => !t.drive && t.tipo === 'v');
+    // Drive: de a lotes, bajando las miniaturas del lote siguiente mientras el modelo trabaja
+    const lotesD = [];
+    for (let i = 0; i < enDrive.length; i += LOTE) lotesD.push(enDrive.slice(i, i + LOTE));
+    const prepD = async l => { if (!l) return null; const out = new Array(l.length); let k = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (k < l.length) { const j = k++; out[j] = await prepararDrive(l[j]); } })); return out; };
+    let sigD = prepD(lotesD[0]);
+    for (let i = 0; i < lotesD.length && !estado.cancelar; i++) {
+      const prep = await sigD;
+      sigD = prepD(lotesD[i + 1]);
+      for (const t of lotesD[i]) { const id = indice.porClave.get(indice.clave(t.lib, t.rel)); if (id) medios.borrarMinis(id, indice.archivos.get(id).ts); }
+      await indexarDrive(lotesD[i], prep);
+      resumen.errores += prep.filter(p => p.error).length;
+      estado.hechas += lotesD[i].length; medir();
+      if (prep.some(p => p.error && /no está conectado|se desconectó/.test(p.error))) { estado.aviso = prep.find(p => p.error).error; break; }
+    }
+    if (sigD) await sigD.catch(() => {});
     const lotes = [];
     for (let i = 0; i < fotos.length; i += LOTE) lotes.push(fotos.slice(i, i + LOTE));
     const preparar = l => l ? Promise.all(l.map(prepararFoto)) : null;
