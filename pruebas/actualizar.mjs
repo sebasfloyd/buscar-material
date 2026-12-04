@@ -61,7 +61,7 @@ try {
   r = actualizar(copias[2]);
   const d = r.cambiosLocales || {};
   comprobar(r.a === '99.0.0' && lee(copias[2], 'motor/util.cjs').includes('extra de Maggie'), 'copia 3: el commit que no chocaba quedó encima de la versión nueva', d);
-  comprobar(d.sinGuardarReaplicados === false && git(copias[2], 'stash', 'list').includes(d.stash) && git(copias[2], 'status', '--porcelain') === '' && /stash/.test(d.nota), 'copia 3: el cambio sin guardar que chocaba queda en el stash y lo avisa', d);
+  comprobar(d.sinGuardarReaplicados === false && git(copias[2], 'stash', 'list').includes(d.stash) && git(copias[2], 'status', '--porcelain') === '' && /stash/.test(d.nota), 'copia 3: el cambio sin guardar que chocaba queda en el stash y lo avisa', { d, stash: git(copias[2], 'stash', 'list'), status: git(copias[2], 'status', '--porcelain') });
 
   r = actualizar(copias[0]);
   comprobar(r.actualizado === false && !r.cambiosLocales && lee(copias[0], 'web/index.html').includes('cambio de Maggie'), 'al día: no toca nada', r);

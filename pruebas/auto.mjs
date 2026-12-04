@@ -55,7 +55,7 @@ fs.writeFileSync(path.join(A, 'NOTAS_DEL_EQUIPO.md'), 'notas del equipo\n');
 // versión nueva arriba, con su zip
 const ent = JSON.parse(fs.readFileSync(path.join(DEV, 'entorno.json'), 'utf8')); ent.version = NUEVA;
 fs.writeFileSync(path.join(DEV, 'entorno.json'), JSON.stringify(ent, null, 2) + '\n');
-fs.writeFileSync(path.join(DEV, 'CHANGELOG.md'), fs.readFileSync(path.join(DEV, 'CHANGELOG.md'), 'utf8').replace('# Cambios\n', `# Cambios\n\n## ${NUEVA} · prueba\n- ${LINEA}\n`));
+fs.writeFileSync(path.join(DEV, 'CHANGELOG.md'), fs.readFileSync(path.join(DEV, 'CHANGELOG.md'), 'utf8').replace(/# Cambios\r?\n/, `# Cambios\n\n## ${NUEVA} · prueba\n- ${LINEA}\n`));
 git(DEV, 'commit', '-qam', 'versión nueva'); git(DEV, 'push', '-q', 'origin', 'HEAD:main');
 const ZIP = path.join(T, 'nueva.zip'); git(DEV, 'archive', '--format=zip', '-o', ZIP, 'HEAD');
 
