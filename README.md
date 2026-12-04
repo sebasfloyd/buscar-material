@@ -70,11 +70,11 @@ La **lista acordada** es el vocabulario del equipo: al etiquetar se sugieren pri
 
 ## Cómo se actualiza
 
-Pegá en el chat de la Mente:
+Solo. Una vez por día el buscador mira si hay una versión nueva y, si está instalado con git, la trae cuando nadie lo está usando. La ventana avisa "Se actualizó a la …". El índice, las etiquetas y los cambios hechos a mano no se pierden. Para apagarlo: `buscar actualizar auto no`.
 
-> Actualizá el buscador de material.
+Si la skill está copiada dentro del repositorio de la Mente del equipo, el buscador avisa y la primera Mente que lo ve la trae para todos con un PR. Las notas propias del equipo van en `NOTAS_DEL_EQUIPO.md`, dentro de la carpeta de la skill: ninguna actualización lo pisa.
 
-Trae la última versión y te cuenta qué cambió. El índice y las etiquetas no se pierden. Los cambios de cada versión están en `CHANGELOG.md`.
+A mano, en el chat de la Mente: "Actualizá el buscador de material." Los cambios de cada versión están en `CHANGELOG.md`.
 
 ## Licencia
 

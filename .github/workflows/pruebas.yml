@@ -12,6 +12,8 @@ jobs:
         os: [windows-latest, macos-15-intel, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      BUSCAR_SIN_ACTUALIZAR_SOLO: '1' # las pruebas no se actualizan solas contra GitHub; auto.mjs lo prueba contra una versión de mentira
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +35,9 @@ jobs:
       - name: Actualizar con cambios hechos a mano
         if: always()
         run: node pruebas/actualizar.mjs
+      - name: Actualización sola (clon, apagada, copia dentro de un repo)
+        if: always()
+        run: node pruebas/auto.mjs
       - name: Capturas de la interfaz
         if: always()
         working-directory: pruebas

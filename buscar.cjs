@@ -2,7 +2,7 @@
 // Buscador local de fotos y videos. Uso: node buscar.cjs <comando>
 //   preparar | abrir | biblioteca agregar|listar|quitar | indexar | estado | buscar "<texto>" | duplicados | cerrar
 //   etiquetar | marcar-usada | etiquetas listar|compartir|estado|autor|lista | cliente asignar|renombrar | actualizar | version
-//   inicio [estado|poner|quitar] | desinstalar | drive conectar|estado|desconectar | biblioteca agregar drive --carpeta "<enlace>"
+//   actualizar [--desde-zip] | actualizar auto si|no | inicio [estado|poner|quitar] | desinstalar | drive conectar|estado|desconectar | biblioteca agregar drive --carpeta "<enlace>"
 // No necesita dependencias propias: las instala "preparar" en ~/.mente-ai/buscar-material.
 const path = require('path');
 const fs = require('fs');
@@ -260,15 +260,36 @@ function traerVersionNueva(git) {
 }
 
 async function actualizar() {
-  const antes = entorno().version, firma = firmaEntorno();
-  if (!fs.existsSync(path.join(__dirname, '.git'))) {
-    return console.log(JSON.stringify({ actualizado: false, version: antes, motivo: 'Esta copia se instaló desde un zip. Para actualizar, pedí el zip nuevo e instalalo encima: el índice y las etiquetas no se pierden porque viven fuera de la skill.' }));
+  const A = require('./motor/actualizacion.cjs');
+  if (args[0] === 'auto') { // buscar actualizar auto si|no
+    const v = String(args[1] || '').toLowerCase();
+    if (!['si', 'sí', 'no'].includes(v)) return console.log(JSON.stringify({ actualizarSola: A.autoPrendido(), tipo: A.tipo(), nota: 'Uso: actualizar auto no (para apagarla) · actualizar auto si (para prenderla)' }));
+    A.fijarAuto(v !== 'no');
+    return console.log(JSON.stringify({ actualizarSola: v !== 'no', tipo: A.tipo(), nota: v === 'no' ? 'Ya no se actualiza sola. La ventana avisa cuando hay una versión nueva; para traerla: "actualizar".' : A.tipo() === 'git' ? 'Se actualiza sola una vez por día como mucho, cuando nadie la está usando.' : 'Quedó prendida, pero esta copia no es un clon de git: solo avisa cuando hay una versión nueva.' }));
   }
-  const git = (...a) => spawnSync('git', ['-C', __dirname, '-c', 'user.name=Buscar material', '-c', 'user.email=buscar-material@localhost', ...a], { encoding: 'utf8', windowsHide: true });
-  if (git('--version').status !== 0) salir('No encuentro git en esta compu, así que no puedo traer la versión nueva.');
-  const propios = traerVersionNueva(git);
+  const sola = !!opcion('sola', false), desdeZip = !!opcion('desde-zip', false);
+  const antes = entorno().version, firma = firmaEntorno();
+  const tipo = A.tipo();
+  let propios = null, instaladas = null;
+  if (tipo === 'git' && !desdeZip) {
+    const git = (...a) => spawnSync('git', ['-C', __dirname, '-c', 'user.name=Buscar material', '-c', 'user.email=buscar-material@localhost', ...a], { encoding: 'utf8', windowsHide: true });
+    if (git('--version').status !== 0) salir('No encuentro git en esta compu, así que no puedo traer la versión nueva.');
+    propios = traerVersionNueva(git);
+  } else if (desdeZip) {
+    const ultima = await A.consultar(true);
+    if (ultima && !A.esMayor(ultima.version, antes)) return console.log(JSON.stringify({ actualizado: false, version: antes, nota: 'Ya estaba al día.' }));
+    instaladas = await A.instalarZip();
+  } else {
+    const ultima = await A.consultar(true);
+    const nueva = ultima && A.esMayor(ultima.version, antes) ? ultima.version : null;
+    return console.log(JSON.stringify({ actualizado: false, version: antes, tipo, versionNueva: nueva || undefined,
+      motivo: !nueva ? 'Ya estaba al día.' : tipo === 'repo'
+        ? `Esta skill está copiada dentro del repositorio del equipo (${A.raizDelRepo()}): se actualiza una sola vez para todos. En una rama nueva: "actualizar --desde-zip", revisar con git status que solo cambió esta carpeta, commit y PR (SKILL.md, "Versión nueva").`
+        : 'Esta copia se instaló desde un zip: "actualizar --desde-zip" pone la versión nueva encima. El índice, las etiquetas y NOTAS_DEL_EQUIPO.md no se tocan.' }));
+  }
   const ahora = entorno().version;
   const cambios = ahora === antes ? [] : novedades(antes);
+  if (ahora !== antes) A.anotarHecha(antes, ahora, (cambios[0] && cambios[0].cambios[0] || '').replace(/`/g, ''));
   let preparado = false;
   if (firmaEntorno() !== firma || !estaPreparado()) { await preparar(); preparado = true; } else { crearAcceso(); ponerInicio(); }
   const puerto = await servidorVivo(); // el buscador abierto sigue con el código viejo hasta que se reinicia
@@ -276,9 +297,12 @@ async function actualizar() {
   if (puerto && ahora !== antes) {
     await cerrarServidor(puerto);
     process.env.BUSCAR_AL_INICIO = '1'; // vuelve liviano: carga el modelo cuando alguien lo usa
+    process.env.BUSCAR_PUERTO = String(puerto); // en el mismo puerto: la pestaña abierta sigue andando
     try { await asegurarServidor(); reiniciado = true; } catch {}
   }
-  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, cambios, cambiosLocales: propios && (propios.commits || propios.sinGuardar) ? propios : undefined, herramientasReinstaladas: preparado || undefined, nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas y las etiquetas no se tocaron.' + (reiniciado ? ' El buscador se reinició con la versión nueva: alcanza con recargar la pestaña.' : '') }));
+  const enRepo = tipo === 'repo' && ahora !== antes;
+  console.log(JSON.stringify({ actualizado: ahora !== antes, de: antes, a: ahora, sola: sola || undefined, cambios, cambiosLocales: propios && (propios.commits || propios.sinGuardar) ? propios : undefined, archivosNuevos: instaladas ? instaladas.archivos : undefined, herramientasReinstaladas: preparado || undefined,
+    nota: ahora === antes ? 'Ya estaba al día.' : 'El índice, las miniaturas, las etiquetas y NOTAS_DEL_EQUIPO.md no se tocaron.' + (reiniciado ? ' El buscador se reinició con la versión nueva: alcanza con recargar la pestaña.' : '') + (enRepo ? ' Falta subirlo al repositorio del equipo: commit en una rama y PR, así les llega a todos al sincronizar.' : '') }));
 }
 
 // ---------- servidor ----------
@@ -394,7 +418,8 @@ const comandos = {
     const puerto = await asegurarServidor();
     const url = `http://127.0.0.1:${puerto}/`;
     if (!opcion('sin-navegador', false) && !process.env.BUSCAR_SIN_NAVEGADOR) abrirNavegador(url);
-    console.log(JSON.stringify({ url }));
+    const n = require('./motor/actualizacion.cjs').estado();
+    console.log(JSON.stringify({ url, versionNueva: n.nueva ? { ...n.nueva, como: n.como } : undefined }));
   },
 
   async biblioteca() {
@@ -446,7 +471,7 @@ const comandos = {
 
   async estado() {
     const e = await api('GET', '/api/estado');
-    console.log(JSON.stringify({ fotos: e.fotos, videos: e.videos, sinMiniatura: e.conError, videosSoloPorNombre: e.sinCuadros, ffmpeg: e.ffmpeg, bibliotecas: e.bibliotecas, clientes: e.clientes.map(c => c.nombre), indexado: e.indexado, indice: mega(e.indiceBytes) }));
+    console.log(JSON.stringify({ fotos: e.fotos, videos: e.videos, sinMiniatura: e.conError, videosSoloPorNombre: e.sinCuadros, ffmpeg: e.ffmpeg, bibliotecas: e.bibliotecas, clientes: e.clientes.map(c => c.nombre), indexado: e.indexado, indice: mega(e.indiceBytes), versionNueva: e.actualizacion && e.actualizacion.nueva ? { ...e.actualizacion.nueva, como: e.actualizacion.como } : undefined }));
   },
 
   async buscar() {
@@ -616,8 +641,19 @@ const comandos = {
   },
 
   async actualizar() { await actualizar(); },
+  // La usa el buscador abierto cuando los archivos de la skill cambiaron de versión (git pull, PR del equipo): se reabre con el
+  // código nuevo en el mismo puerto y la ventana avisa "Se actualizó a la …".
+  async reabrir() {
+    const A = require('./motor/actualizacion.cjs');
+    const de = String(opcion('de', '') || ''), ahora = entorno().version;
+    if (de && de !== ahora) { const c = novedades(de); A.anotarHecha(de, ahora, (c[0] && c[0].cambios[0] || '').replace(/`/g, '')); }
+    if (!estaPreparado()) await preparar();
+    const puerto = await servidorVivo();
+    if (puerto) { await cerrarServidor(puerto); process.env.BUSCAR_AL_INICIO = '1'; process.env.BUSCAR_PUERTO = String(puerto); await asegurarServidor(); }
+    console.log(JSON.stringify({ reabierto: !!puerto, de: de || undefined, a: ahora }));
+  },
 
-  async version() { console.log(JSON.stringify({ version: entorno().version, instaladaCon: fs.existsSync(path.join(__dirname, '.git')) ? 'git' : 'zip', carpeta: __dirname, datos: U.HOME })); },
+  async version() { const A = require('./motor/actualizacion.cjs'), e = A.estado(); console.log(JSON.stringify({ version: e.version, instaladaCon: e.tipo, actualizarSola: e.sola, versionNueva: e.nueva || undefined, como: e.como, carpeta: __dirname, datos: U.HOME, notasDelEquipo: fs.existsSync(path.join(__dirname, A.NOTAS)) ? path.join(__dirname, A.NOTAS) : undefined })); },
 
   // inicio [estado] · inicio quitar · inicio poner: que arranque solo (o no) al entrar a la compu
   async inicio() {
@@ -660,7 +696,7 @@ const comandos = {
   },
 
   async ayuda() {
-    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · drive conectar|estado|desconectar · biblioteca agregar drive --carpeta "<enlace de Drive>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · etiquetas pasar "<de>" "<a>" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar · version · cerrar · inicio [estado|quitar|poner] · desinstalar');
+    console.log('Comandos: preparar · abrir · biblioteca agregar "<carpeta>" [--nombre X] · drive conectar|estado|desconectar · biblioteca agregar drive --carpeta "<enlace de Drive>" [--nombre X] · biblioteca listar · biblioteca quitar <nombre> · indexar [--reintentar] · estado · buscar "<texto>" [--n 20 --cliente X --tipo foto|video --orientacion vertical|horizontal|cuadrada --desde AAAA-MM-DD --hasta AAAA-MM-DD --orden fecha] · duplicados · etiquetar <rutas> --agregar "a,b" [--quitar "c"] · marcar-usada <rutas> [--nota X] [--deshacer] · etiquetas listar · etiquetas compartir "<carpeta>" [--autor "Nombre"] | --dejar · etiquetas estado · etiquetas autor "<Nombre>" · etiquetas lista ver|agregar "a,b"|quitar "a,b" · etiquetas pasar "<de>" "<a>" · cliente asignar "<carpeta>" "<Cliente>" · cliente renombrar "<A>" "<B>" · actualizar [--desde-zip] · actualizar auto si|no · version · cerrar · inicio [estado|quitar|poner] · desinstalar');
   },
 };
 

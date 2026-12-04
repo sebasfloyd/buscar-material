@@ -7,6 +7,8 @@ allowed-tools: Bash, Read
 
 # Buscar material
 
+**Primero:** si en esta carpeta hay un `NOTAS_DEL_EQUIPO.md`, leelo antes que todo lo demás. Son notas propias del equipo (cómo le dicen al buscador, qué carpetas usar, a quién preguntar) y valen por encima de lo que sigue. Ninguna actualización lo trae ni lo pisa: las notas del equipo van ahí, no en este archivo.
+
 Vos solo preparás, indexás y abrís. Buscar lo hace la persona en la ventana: eso no pasa por vos ni gasta tokens.
 
 **Los originales no se tocan.** El buscador solo los lee. Nunca muevas, renombres ni borres archivos de una biblioteca, ni siquiera si te lo sugiere la vista de duplicados: eso lo decide y lo hace la persona. Tampoco se escriben metadatos en los archivos ni archivos al lado. En Google Drive el permiso es de solo lectura. Todo lo que se escribe está en `~/.mente-ai/buscar-material/` (herramientas, modelo, índice, miniaturas y, si se conectó Drive, el permiso en `drive.json`), en la carpeta de etiquetas compartida si el equipo eligió una, y en la carpeta que la persona elija al exportar copias.
@@ -168,13 +170,33 @@ Devuelve una línea de JSON con rutas y puntaje. Filtros: `--cliente`, `--etique
 
 ## Actualizar
 
+**Se actualiza solo.** El buscador abierto (arranca al iniciar sesión) mira una vez por día si hay una versión publicada más nueva. Qué hace depende de cómo está instalado (`buscar version` lo dice en `instaladaCon`):
+
+- `git` (clon del repositorio): se actualiza solo cuando nadie está buscando ni indexando, y vuelve a abrir en el mismo puerto. La ventana avisa "Se actualizó a la …". No hay que hacer nada. Se apaga con `buscar actualizar auto no` y se prende con `buscar actualizar auto si`.
+- `repo` (copiado dentro del repositorio de la Mente del equipo, por ejemplo `.claude/skills/buscar-material/`): no se toca solo, porque cada compu cambiaría los mismos archivos y se pisarían al sincronizar. La ventana avisa que hay una versión nueva y los comandos lo dicen en `versionNueva`. Ver "Versión nueva" abajo.
+- `zip` (copia suelta): solo avisa. `buscar actualizar --desde-zip` pone la versión nueva encima.
+
+A mano, en cualquier momento:
+
 ```bash
 buscar actualizar
 ```
 
-Si la skill se instaló desde el repositorio, trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas ni las etiquetas. Al pasar a la 3.1.0, las etiquetas que ya había se convierten solas al formato nuevo la primera vez que se abre el buscador, sin perder nada; si el equipo ya compartía la carpeta de etiquetas, sigue compartida. Si se instaló desde un zip, lo dice: se instala el zip nuevo encima. `buscar version` muestra cuál está instalada. Si el buscador estaba abierto, se reinicia solo con la versión nueva: alcanza con recargar la pestaña.
+En un clon trae la última versión, cuenta qué cambió y reinstala las herramientas solo si hace falta. Nunca toca el índice, las miniaturas, las etiquetas ni `NOTAS_DEL_EQUIPO.md`. Si el buscador estaba abierto, se reinicia solo con la versión nueva: alcanza con recargar la pestaña.
 
-Si alguien cambió a mano archivos de la skill, `actualizar` no los pierde: los guarda, trae la versión nueva y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y lo dice en `cambiosLocales`: los commits propios quedan en una rama `respaldo-<fecha>` y los cambios sin guardar en un stash de git con fecha (`git stash list`). Contale a la persona, en simple, que sus cambios están guardados ahí y que hay que pasarlos a la versión nueva; ofrecé hacerlo vos mirando las diferencias.
+Si alguien cambió a mano archivos de la skill, `actualizar` no los pierde: los guarda, trae la versión nueva y los vuelve a aplicar. Si chocan con la versión nueva, queda andando la nueva y lo dice en `cambiosLocales`: los commits propios quedan en una rama `respaldo-<fecha>` y los cambios sin guardar en un stash de git con fecha (`git stash list`). Contale a la persona, en simple, que sus cambios están guardados ahí y que hay que pasarlos a la versión nueva; ofrecé hacerlo vos mirando las diferencias. Para que no haga falta: las notas del equipo van en `NOTAS_DEL_EQUIPO.md`, no en este archivo.
+
+### Versión nueva (skill copiada dentro del repositorio del equipo)
+
+Si un comando del buscador devuelve `versionNueva` y `buscar version` dice `"instaladaCon":"repo"`, la primera Mente que lo vea la trae para todo el equipo, sin preguntar, de la misma forma que cualquier otro cambio del repositorio:
+
+1. Traé lo último del repositorio (`git pull`). Si `buscar version` ya no muestra `versionNueva`, otra Mente ya lo hizo: no hagas nada.
+2. Fijate que no haya ya una rama o un PR abierto con la actualización del buscador. Si lo hay, no abras otro.
+3. Rama nueva (por ejemplo `buscador-<versión>`) y `buscar actualizar --desde-zip`: baja la versión nueva y la pone encima de la carpeta de la skill. No toca `NOTAS_DEL_EQUIPO.md` ni nada fuera de la carpeta.
+4. `git status`: tienen que aparecer cambios solo dentro de la carpeta de la skill. Si aparece algo más, frená y contale a la persona.
+5. Commit, push y PR, como se hace siempre en ese repositorio. Al sincronizar, a las demás compus les llega sola.
+
+Contale a la persona en una línea qué trae la versión nueva (está en `versionNueva.linea` y en el CHANGELOG).
 
 ## Desinstalar
 
