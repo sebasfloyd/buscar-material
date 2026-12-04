@@ -1,5 +1,11 @@
 # Cambios
 
+## 4.1.0 · diciembre 2026
+- Se actualiza solo: el buscador abierto mira una vez por día si hay una versión nueva y, si está instalado con git, la trae cuando nadie lo está usando, sin perder cambios hechos a mano. Vuelve a abrir en el mismo puerto y la ventana avisa "Se actualizó a la …". Se apaga con `actualizar auto no`.
+- Si la skill está copiada dentro del repositorio del equipo (la Mente), no cambia archivos en cada compu: avisa que hay una versión nueva y la primera Mente que lo ve la trae en una rama con PR, con `actualizar --desde-zip`. Cuando el cambio llega a cada compu, el buscador se reabre solo con la versión nueva.
+- `NOTAS_DEL_EQUIPO.md`: notas propias del equipo dentro de la carpeta de la skill. La Mente las lee primero y ninguna actualización las trae ni las pisa.
+- `version` dice cómo está instalado, si se actualiza solo y si hay una versión nueva.
+
 ## 4.0.0 · diciembre 2026
 - Busca en Google Drive sin bajar los archivos a la compu. Ya no hace falta Google Drive para escritorio ni ocupar el disco con los originales.
 - Comandos nuevos: `drive conectar` (se elige la cuenta de Google en el navegador y se da permiso de solo lectura), `drive estado` y `drive desconectar`.

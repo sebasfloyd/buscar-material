@@ -79,6 +79,8 @@ Corré `buscar cliente`. Mostrale los nombres que salieron (son las subcarpetas 
 
 ## 6. Actualizar
 
+Desde la 4.1.0 se actualiza solo una vez por día si está instalado con git (`buscar actualizar auto no` lo apaga). Si la skill está copiada dentro del repositorio de la Mente del equipo, solo avisa y la trae una Mente con un PR (SKILL.md, "Versión nueva"). Las notas propias del equipo van en `NOTAS_DEL_EQUIPO.md`, dentro de la carpeta de la skill: ninguna actualización lo pisa.
+
 `buscar actualizar`. Contale qué cambió con lo que devuelve. Si viene de una versión anterior a la 4.0.0 y el material está en Google Drive, seguí el paso 3 ("Si están en Google Drive").
 
 Si responde que se instaló desde un zip, hace falta el zip de la versión nueva (se lo pasa quien le dio el buscador). Con ese archivo:

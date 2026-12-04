@@ -14,6 +14,7 @@ const indexador = require('./indexador.cjs');
 const busqueda = require('./busqueda.cjs');
 const etiquetas = require('./etiquetas.cjs');
 const drive = require('./drive.cjs');
+const actualizacion = require('./actualizacion.cjs');
 
 const WEB = path.join(__dirname, '..', 'web', 'index.html');
 const MIN_INACTIVO = Number(process.env.BUSCAR_INACTIVIDAD_MIN || 30);
@@ -174,6 +175,7 @@ function estadoGeneral() {
     carpetaSugerida: path.join(os.homedir(), 'Desktop', 'Selección ' + new Date().toISOString().slice(0, 10)),
     indiceBytes: indice.tamanoEnDisco(),
     etq: etiquetas.resumen(),
+    actualizacion: actualizacion.estado(),
   };
 }
 
@@ -312,6 +314,7 @@ const rutas = {
     json(res, 200, { ids, faltan });
   },
 
+  'POST /api/actualizacion': async (req, res) => { actualizacion.marcarVisto(); json(res, 200, { ok: true }); },
   'POST /api/cerrar': async (req, res) => { json(res, 200, { ok: true }); setTimeout(cerrar, 100); },
 };
 
@@ -452,6 +455,8 @@ async function iniciar() {
     if (!enReposo && modelo.cargado() && Date.now() - ultimoUso > MIN_INACTIVO * 60000) reposar().catch(() => {});
   }, Math.min(20000, MIN_INACTIVO * 30000));
   // Al iniciar sesión arranca liviano: sin modelo y sin revisar. Lo hace la primera vez que alguien lo usa.
+  // Mira una vez por día si hay versión nueva; si es un clon de git se actualiza sola cuando nadie la está usando.
+  actualizacion.programar({ puerto, ocupado: quieto => ocupado > 0 || indexador.estado.activo || Date.now() - ultimoUso < quieto });
   if (process.env.BUSCAR_AL_INICIO) { enReposo = true; console.log(new Date().toISOString(), 'Arrancó al iniciar sesión, en reposo.'); }
   else despertar();
 }

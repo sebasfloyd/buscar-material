@@ -1311,6 +1311,7 @@ async function refrescar() {
   try { nuevo = await api('/api/estado'); } catch { return; }
   const cambioLibs = !est || JSON.stringify(est.bibliotecas) !== JSON.stringify(nuevo.bibliotecas);
   est = nuevo;
+  avisoVersion();
   const x = est.indexado, ind = $('#indexando');
   ind.hidden = !x.activo;
   if (x.activo) {
@@ -1327,6 +1328,13 @@ async function refrescar() {
     const antes = ultimaVersion; ultimaVersion = est.version;
     if (antes && !document.body.classList.contains('inicio') && !E.dups && !vr && Date.now() - ultimoPulso > 4000 && grilla.scrollTop < 40 && E.cursor < 0) { ultimoPulso = Date.now(); const s = grilla.scrollTop; await buscar(); grilla.scrollTop = s; }
   }
+}
+// "Se actualizó a la 4.x" (una vez) o "hay una versión nueva" (una vez por pestaña, cuando no se actualiza sola)
+let avisoNuevaDado = false, avisoHechaDado = '';
+function avisoVersion() {
+  const a = est.actualizacion; if (!a) return;
+  if (a.hecha) { if (avisoHechaDado === a.hecha.a) return; avisoHechaDado = a.hecha.a; avisar(`Se actualizó a la ${a.hecha.a}` + (a.hecha.linea ? `: ${a.hecha.linea}` : ''), 9000); api('/api/actualizacion', {}).catch(() => {}); return; }
+  if (a.nueva && !a.sola && !avisoNuevaDado) { avisoNuevaDado = true; avisar(`Hay una versión nueva del buscador (${a.nueva.version}). ` + (a.tipo === 'git' ? 'Para traerla: "buscar actualizar".' : 'Pedile a tu Mente que lo actualice.'), 9000); }
 }
 async function latido() { await refrescar(); setTimeout(latido, document.hidden ? 8000 : est && est.indexado.activo ? 1200 : 5000); }
 
