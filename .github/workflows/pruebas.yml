@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-# Mac cuenta 10 veces en los minutos de Actions: en los pedidos de cambios solo Windows; Mac en main o a mano.
+# Mac cuenta 10 veces en los minutos de Actions: solo Windows en push y pedidos de cambios; las dos Mac solo a mano (Actions > pruebas > Run workflow).
 concurrency:
   group: pruebas-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "macos-15-intel", "macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-latest", "macos-15-intel", "macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
